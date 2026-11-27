@@ -130,7 +130,6 @@ photos sees them as one section among its own.
 
 ### Anti-goals
 - A guest finds an unflattering photo of themselves on 72 other Households' pages.
-- A photo excluded elsewhere (`exclude.json`) shows up through this path.
 
 ### The photo rule exception (decided by Neel)
 Today: a photo may be shown to a Household only if it includes a member of that Household or
@@ -167,8 +166,10 @@ below 20.
 - Each tile shows who is in frame. A warning badge appears when a prominent person
   (prominence ≥ 0.4, face ≥ 48px — the courtesy rule's definition) grades "bad" against their
   own bar, or blinks. The photo is still selectable; the couple decides.
-- Photos in `exclude.json` and photos containing a `not_guest`-only frame are still offered;
-  excluded photos are never offered.
+- Every photo of the event is offered. There is no photo-level exclusion list in this
+  project (`exclude.json` holds cluster ids of vendors, used only by the naming queue), and
+  none is added: the hand-pick is the gate. Vendors and `not_guest` people in frame show in
+  the "who is in frame" line as "not a guest".
 - Save writes the JSON atomically. A banner says "rebuild + redeploy to publish".
 - Existing `data/our_picks.json`, if present, is offered once as an "Unsorted" import: each
   photo lands under its own event.
@@ -182,10 +183,19 @@ below 20.
   Link. If no member is labeled, `household.json` is written with `mode: "highlights"`,
   `members: []`, the envelope/first-name title, and the highlights payload. Tokens are minted
   with the same `hh:<key>` scheme and never re-minted.
-- `make_emails.py` and `login_map.py` already key off `hub_url`; these Households now have
-  one, so Send rows and Login entries follow. The email copy for a highlights-only Household
-  is a separate short template ("we couldn't find photos of you, here are our favourites") —
-  copy is Neel's to approve at the existing email review gate.
+- **Send and Login.** `make_emails.py` and `login_map.py` iterate `send_manifest.json`,
+  which holds labeled guests only, and `login_target` returns nothing for a Household with no
+  linked member. Both change: the build writes a Household-level record for every Household
+  with a Deck (emails from the guest list, the Deck URL, and whether it is highlights-only),
+  and Send rows and Login entries are built from those records. The neutral Login response
+  and the PII guards are unchanged.
+- **The glimpse send rule ends.** Today a Household whose labeled members are all glimpse
+  tier gets a built Deck but no Link. With Event highlights every Deck is generous enough to
+  send, so every Household with a Deck gets its Link in Send and Login. Glimpse-only
+  Households get the standard email; the inline best photo stays.
+- The email copy for a highlights-only Household is a separate short template ("we couldn't
+  find photos of you, here are our favourites") — copy is Neel's to approve at the existing
+  email review gate.
 - The deploy guards (no emails, guest ids or foreign tokens in public files) are unchanged.
 
 **Deck.**
@@ -241,8 +251,16 @@ gets a simpler section, never an empty graph.
   capped at 20%; top 8 photos per pair by look.
 - The personal map is emitted as the first entry of `wrapped.groups` with
   `id: "personal"`, `name: "Your people"`. Admin-made group maps stay and follow it.
-- **Connection gate (replaces the 4+ rule in DESIGN.md):** 2+ named ties → map; 1 tie → the
-  existing pair stat card; 0 → no section. DESIGN.md is updated.
+- **Connection gate (replaces the 4+ rule in DESIGN.md).** A tie is a named person who is
+  not one of the couple and shares ≥ 2 photos with the viewer. The couple are nodes but never
+  count toward the gate, and a Household member with one shared photo is a node but not a
+  tie. So no one gets a three-node map of just themselves and the couple.
+  - 2+ ties → the inline map.
+  - 1 tie → today's section as it renders without a map: the "most photographed with" card
+    plus face chips. It still moves up to beat 2.
+  - 0 ties → today's behaviour: chips if there are any co-stars, otherwise no section.
+  `build_wrapped.n_ties` currently counts the couple; it changes to this definition.
+  DESIGN.md is updated.
 
 **Deck placement.**
 - New order: member picker → Cover → **Your people (map)** → The Number → Your highlights →
@@ -283,8 +301,9 @@ Preview row sizing, pill styling, animation, the exact cap on nodes for narrow s
   (no real faces or names), in the style of `tests/test_photo_rule.py`.
 - `app/` logic that is not rendering (`selection.ts` changes, map preselection from the hash)
   gets tests next to `tests/app/selection.test.ts`.
-- The demo (`demo/`) is regenerated so the public page shows the inline map and an Event
-  highlights section with drawn stand-ins.
+- The demo (`demo/`) is updated by hand in this repo: its synthetic JSON gains a personal map
+  and a highlights payload reusing the existing drawn stand-in images, and the bundle is
+  rebuilt. No anonymizer script is written.
 - Real-data verification is Neel's, on his laptop: run the naming queue, pick highlights,
   `build_guests.py --check`, look at three Decks (a full one, a light one, a highlights-only
   one) before deploying.
@@ -297,4 +316,7 @@ Preview row sizing, pill styling, animation, the exact cap on nodes for narrow s
 - Every attending guest-list Household gets a Link, even with no named member.
 - Event highlights sit after "You & the couple" on Decks with photos.
 - The map moves to beat 2 and the gate drops from 4 ties to 2.
-- The couple appear as nodes on the personal map.
+- The couple appear as nodes on the personal map but do not count toward the 2-tie gate.
+- No photo-level exclusion for Event highlights; the hand-pick is the only gate.
+- The glimpse send rule ends: every Household with a Deck gets its Link.
+- The demo is hand-updated with synthetic data.
