@@ -2,6 +2,10 @@
 
 A photo may be shown to a Household only if it includes at least one member of
 that Household, or contains ONLY the couple (Preethi and Neel).
+
+One exception (docs/adr/0003-event-highlights-exception.md): a photo in the published Event
+highlights set (data/event_highlights.json, hand-picked by the couple) may be shown to every
+Household. A member's own sections never use it (strip_wrapped takes no highlights).
 """
 import copy
 import json
@@ -13,8 +17,23 @@ SITE_FACE = re.compile(r'^(?:\.\./)*img/face_(\d+)\.jpg$')   # one site-wide cro
 DECK_FACE = re.compile(r'^faces/(\d+)\.jpg$')                # this Household's own crop
 
 
-def allowed(photo_cids, household, couple):
+def allowed(photo_cids, household, couple, pid=None, highlights=frozenset()):
+    if pid is not None and pid in highlights:
+        return True
     return bool(photo_cids & household) or (bool(photo_cids) and photo_cids <= couple)
+
+
+def highlight_ids(path):
+    """Photo ids in an Event highlights file ({} when the file is missing). Self-contained on
+    purpose: the deploy check runs this file alone. Raises ValueError for an unreadable file."""
+    path = Path(path)
+    if not path.exists():
+        return set()
+    try:
+        doc = json.loads(path.read_text())
+        return {str(p) for e in doc["events"] for p in e["photos"]}
+    except (ValueError, KeyError, TypeError) as e:
+        raise ValueError(f"{path.name} is unreadable ({e!r})") from None
 
 
 def _pid(url):
@@ -99,10 +118,11 @@ def _face_problems(d, hh, household, couple, by_photo):
     return out
 
 
-def violations(site, by_photo, households, couple):
+def violations(site, by_photo, households, couple, highlights=frozenset()):
     """Every disallowed photo reference in site/h/<token>/*.json (pool files
     included) and every face reference that breaks the face rule (_face_problems),
-    plus token directories that are unknown or missing."""
+    plus token directories that are unknown or missing. `highlights`: the published
+    Event highlights photo ids, allowed for every Household."""
     root = Path(site) / "h"
     out = []
     if root.is_dir():
@@ -123,7 +143,7 @@ def violations(site, by_photo, households, couple):
                     if pid in seen:
                         continue
                     seen.add(pid)
-                    if not allowed(by_photo.get(pid, set()), household, couple):
+                    if not allowed(by_photo.get(pid, set()), household, couple, pid, highlights):
                         out.append(f"{token}: {pid}")
     return out
 
@@ -143,7 +163,7 @@ def leaked_tokens(site, person_tokens):
 def check(site, data="data"):
     """Re-run the Household guards from what is on disk (the deploy check). Returns problem strings.
 
-    Needs data/household_guard.json (written by build_guests: {couple, households: {token: [cids]}}),
+    Needs data/event_highlights.json when Event highlights are published, data/household_guard.json (written by build_guests: {couple, households: {token: [cids]}}),
     data/photo_people.parquet. The guard carries the person-token set and a build_id that must equal
     site/h/.build_id: a guard from another build (or none) is a failure, never a pass."""
     import pandas as pd
@@ -162,7 +182,11 @@ def check(site, data="data"):
                 f"site {site_id!r}) - rerun build_guests.py"]
     by_photo = {pid: set(int(c) for c in cs) for pid, cs in pp.groupby("photo_id").cluster_id}
     households = {t: set(c) for t, c in guard["households"].items()}
-    bad = violations(site, by_photo, households, set(guard["couple"]))
+    try:   # read on every deploy: a photo taken out of the picks file fails here until a rebuild
+        highlights = highlight_ids(data / "event_highlights.json")
+    except ValueError as e:
+        return [f"cannot run the check ({e})"]
+    bad = violations(site, by_photo, households, set(guard["couple"]), highlights)
     return bad + leaked_tokens(site, set(guard["person_tokens"]))
 
 

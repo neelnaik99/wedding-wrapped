@@ -209,3 +209,54 @@ def test_another_households_crop_or_unknown_face_path_fails(tmp_path):
 
 def test_null_face_is_fine(tmp_path):
     assert _face_site(tmp_path, [(99, None)]) == []
+
+
+# ---- Event highlights exception (ADR 0003) ----
+def test_a_published_event_highlight_is_allowed_for_any_household():
+    assert not allowed({99}, HH, COUPLE, pid="HALDI/NP-300.jpg")
+    assert allowed({99}, HH, COUPLE, pid="HALDI/NP-300.jpg", highlights={"HALDI/NP-300.jpg"})
+    assert allowed(set(), HH, COUPLE, pid="HALDI/NP-300.jpg", highlights={"HALDI/NP-300.jpg"})
+    assert not allowed({99}, HH, COUPLE, pid="HALDI/NP-169.jpg", highlights={"HALDI/NP-300.jpg"})
+
+
+def test_violations_exempts_only_the_highlights_set(tmp_path):
+    d = tmp_path / "h" / "t"
+    d.mkdir(parents=True)
+    (d / "household.json").write_text(json.dumps(
+        {"highlights": [{"photos": [{"l": _url("HALDI/NP-300.jpg"), "s": _url("HALDI/NP-300.jpg", "s")},
+                                    {"l": _url("HALDI/NP-169.jpg"), "s": _url("HALDI/NP-169.jpg", "s")}]}]}))
+    assert violations(tmp_path, BY_PHOTO, {"t": HH}, COUPLE, highlights={"HALDI/NP-300.jpg"}) == ["t: HALDI/NP-169.jpg"]
+    assert len(violations(tmp_path, BY_PHOTO, {"t": HH}, COUPLE)) == 2
+
+
+def test_strip_wrapped_ignores_the_exemption():
+    # a member's own sections never use the exemption: strip_wrapped takes no highlights at all
+    w, n = strip_wrapped(_wrapped(), BY_PHOTO, HH, COUPLE)
+    assert "HALDI/NP-300.jpg" not in json.dumps(w) and n >= 1
+
+
+def _check_fixture(tmp_path, refs):
+    import pandas as pd
+    site, data = tmp_path / "site", tmp_path / "data"
+    (site / "h" / "t").mkdir(parents=True); data.mkdir()
+    pd.DataFrame(dict(photo_id=list(BY_PHOTO), cluster_id=[min(v) for v in BY_PHOTO.values()])).to_parquet(data / "photo_people.parquet")
+    (data / "household_guard.json").write_text(json.dumps(dict(build_id="b1", couple=[15, 50], households={"t": [7]}, person_tokens=[])))
+    (site / "h" / ".build_id").write_text("b1")
+    (site / "h" / "t" / "household.json").write_text(json.dumps({"x": [_url(r) for r in refs]}))
+    return site, data
+
+
+def test_check_reads_highlights_from_disk(tmp_path):
+    from photo_rule import check
+    site, data = _check_fixture(tmp_path, ["HALDI/NP-300.jpg"])
+    assert check(site, data) == ["t: HALDI/NP-300.jpg"]            # no picks file: the rule holds
+    (data / "event_highlights.json").write_text(json.dumps({"events": [{"key": "HALDI", "photos": ["HALDI/NP-300.jpg"]}]}))
+    assert check(site, data) == []
+
+
+def test_check_reports_a_corrupt_highlights_file(tmp_path):
+    from photo_rule import check
+    site, data = _check_fixture(tmp_path, ["SANGEET_NIGHT/NP-5.jpg"])
+    (data / "event_highlights.json").write_text("{nope")
+    got = check(site, data)
+    assert len(got) == 1 and "event_highlights.json" in got[0]

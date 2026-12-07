@@ -41,4 +41,5 @@ same photo can appear on A's surfaces and be absent from B's.
 | Personal deck | own token | n/a (own photos) | self-good, courtesy demotion |
 | "Your people" card | own token | own groups only | counts only |
 | Group explorer | per-member token | member-inclusive combos | self ≥ medium, courtesy cap 20% |
+| Event highlights | every Household's Link | none: shown to every Household (ADR 0003) | hand-picked by the couple; the picker warns on a prominent person below their bar or blinking |
 | Admin app / server | localhost only | all | none (operators see everything) |
