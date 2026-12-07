@@ -107,3 +107,53 @@ def test_clusters_near_ranks_open_clusters_by_shared_photos():
 def test_boost_lists_unassigned_household_members_of_costars():
     cs = nq.costars(FF, 20, KEYS, NAMES)
     assert nq.boost_guest_ids(cs, GUESTS, GLABELS) == [12, 13]
+
+
+def _world():
+    emb = {1: _unit(1, 0, 0), 7: _unit(0, 1, 0), 20: _unit(1, 0.2, 0), 31: _unit(0, 0, 1),
+           32: _unit(0.1, 0, 1), 5: _unit(0, 1, 1), 40: _unit(1, 1, 1)}
+    rows, pp = [], []
+    for cid, e in emb.items():
+        for i in range(4):
+            pid = f"HALDI/{cid}-{i}.jpg"
+            rows.append(dict(cluster_id=cid, photo_id=pid, gallery="HALDI", emb=e))
+            pp.append((cid, pid, "background" if cid == 32 else "focus", 0))
+    rows.append(dict(cluster_id=1, photo_id="HALDI/31-0.jpg", gallery="HALDI", emb=emb[1]))  # Asha with 31
+    labels = {"1": {"status": "labeled", "name": "Asha Rao", "guest_id": 10},
+              "7": {"status": "labeled", "name": "Dev Shah", "guest_id": 11},
+              "5": {"status": "not_guest"}}
+    return pd.DataFrame(rows), _pp(pp), labels
+
+def test_queue_orders_fragments_then_missing_then_unknown():
+    faces, pp, labels = _world()
+    q = nq.build_queue(faces, pp, labels, GUESTS, exclude={40}, skips={})
+    kinds = [(c["kind"], c.get("cid", c.get("guest_id"))) for c in q["candidates"]]
+    assert kinds == [("fragment", 20), ("missing_guest", 12), ("unknown", 31)]
+    assert q["candidates"][0]["name"] == "Asha Rao"
+    assert q["candidates"][1]["near"][0]["cid"] == 31
+    assert q["candidates"][2]["boost"] == [12, 13]
+
+def test_queue_never_offers_excluded_not_guest_or_background_only_clusters():
+    faces, pp, labels = _world()
+    q = nq.build_queue(faces, pp, labels, GUESTS, exclude={40}, skips={})
+    assert not {5, 40, 32} & {c.get("cid") for c in q["candidates"]}
+
+def test_progress_counts_people_not_clusters():
+    faces, pp, labels = _world()
+    p = nq.build_queue(faces, pp, labels, GUESTS, exclude={40}, skips={})["progress"]
+    assert p == {"named_guests": 2, "guests_with_clusters": 4, "left": 3}
+
+def test_skipped_fragment_falls_through_to_unknown_and_skipped_unknown_disappears():
+    faces, pp, labels = _world()
+    skips = {"20": {"kind": "fragment", "against": "g:10"}, "31": {"kind": "unknown", "against": None}}
+    q = nq.build_queue(faces, pp, labels, GUESTS, exclude={40}, skips=skips)
+    assert [(c["kind"], c.get("cid")) for c in q["candidates"]] == [("unknown", 20)]
+
+def test_skips_round_trip_and_tolerate_a_broken_file(tmp_path):
+    f = tmp_path / "naming_skips.json"
+    assert nq.load_skips(f) == {}
+    nq.add_skip(f, 20, "fragment", "g:10"); nq.add_skip(f, 31, "unknown")
+    got = nq.load_skips(f)
+    assert got["20"]["against"] == "g:10" and got["31"]["kind"] == "unknown" and "ts" in got["20"]
+    f.write_text("{not json")
+    assert nq.load_skips(f) == {}

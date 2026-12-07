@@ -10,6 +10,10 @@ Everything here takes dataframes and dicts and returns plain dicts. The only I/O
 skips file (load_skips / add_skip). label_server.py serves the result at /api/naming_queue.
 See docs/superpowers/specs/2026-11-27-naming-highlights-map-design.md, Part 1.
 """
+import json
+import time
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -173,3 +177,73 @@ def boost_guest_ids(costar_list, guests, labels):
             if household_key(g) == hh and g["id"] not in by_guest and g["id"] not in out:
                 out.append(g["id"])
     return out
+
+
+def load_skips(path):
+    """{"<cid>": {kind, against, ts}}; a missing or unreadable file is no skips."""
+    try:
+        d = json.loads(Path(path).read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def add_skip(path, cid, kind, against=None):
+    """Record "different person" (kind=fragment) or "skip" (kind=unknown) for a cluster."""
+    path = Path(path)
+    skips = load_skips(path)
+    skips[str(int(cid))] = dict(kind=kind, against=against, ts=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    tmp = path.with_suffix(".tmp"); tmp.write_text(json.dumps(skips, indent=1)); tmp.replace(path)
+    return skips
+
+
+_KIND_ORDER = {"fragment": 0, "missing_guest": 1, "unknown": 2}
+
+
+def build_queue(faces, pp, labels, guests, exclude, skips):
+    """The whole queue: {progress, candidates}. See the module docstring for the kinds.
+
+    faces: cluster_id, photo_id, gallery, emb. pp: cluster_id, photo_id, role, blink.
+    A cluster with any label (named, merged, not a guest) or in `exclude` is never offered.
+    """
+    keys = person_keys(labels)
+    names = {}
+    for cid, person in keys.items():
+        names.setdefault(person, labels.get(str(cid), {}).get("name") or "")
+    for cid, l in labels.items():   # a merged pointer has no name of its own; take the target's
+        if l.get("status") == "labeled" and int(cid) in keys and l.get("name"):
+            names[keys[int(cid)]] = l["name"]
+
+    labeled = {int(c) for c in labels}
+    open_cids = {int(c) for c in faces.cluster_id.unique()} - labeled - {int(c) for c in exclude}
+    unlocked = photos_unlocked(pp)
+    gone = {int(c) for c, s in skips.items() if s.get("kind") == "unknown"}
+
+    cent = centroids(faces[faces.cluster_id.isin(list(open_cids | set(keys)))])
+    frags = {c: f for c, f in find_fragments(cent, keys).items()
+             if c in open_cids and c not in gone
+             and not (skips.get(str(c), {}).get("kind") == "fragment" and skips[str(c)].get("against") == f["person"])}
+
+    def evidence(cid):
+        return dict(cid=cid, photos_unlocked=unlocked.get(cid, 0), events=events_of(faces, cid),
+                    costars=costars(faces, cid, keys, names))
+
+    cands = []
+    for cid, f in frags.items():
+        cands.append(dict(kind="fragment", **evidence(cid), person=f["person"], name=names.get(f["person"], ""),
+                          target=f["target"], sim=round(f["sim"], 3), runner_up=round(f["runner_up"], 3)))
+    for m in missing_guests(guests, labels):
+        near = [dict(n, photos_unlocked=unlocked.get(n["cid"], 0))
+                for n in clusters_near(faces, m["named_cids"], open_cids - gone)]
+        if near:
+            cands.append(dict(kind="missing_guest", **m, near=near, photos_unlocked=near[0]["photos_unlocked"]))
+    for cid in open_cids - set(frags) - gone:
+        if unlocked.get(cid, 0) >= MIN_PHOTOS:
+            ev = evidence(cid)
+            cands.append(dict(kind="unknown", **ev, boost=boost_guest_ids(ev["costars"], guests, labels)))
+
+    cands.sort(key=lambda c: (_KIND_ORDER[c["kind"]], -c["photos_unlocked"], c.get("cid", c.get("guest_id", 0))))
+    n_named = len(set(keys.values()))
+    n_open = sum(1 for c in open_cids if unlocked.get(c, 0) >= MIN_PHOTOS)
+    return dict(progress=dict(named_guests=n_named, guests_with_clusters=n_named + n_open, left=len(cands)),
+                candidates=cands)
