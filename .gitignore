@@ -11,6 +11,7 @@ __pycache__/
 # --- PII / guest data (never in git) ---
 data/labels.json
 data/labels_history.jsonl
+data/naming_skips.json
 data/tokens.json
 data/send_manifest.json
 data/households.json

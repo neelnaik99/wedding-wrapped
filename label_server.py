@@ -182,6 +182,24 @@ def breakdown(pid, df, nm):
                  blink=int(r.blink), edge=int(r.edge), eye=(None if pd.isna(r.eye) else round(float(r.eye), 2)), smile=(None if pd.isna(r.smile) else round(float(r.smile), 2)),
                  face=f"/crop/{quote(r.face_id, safe='')}", box=None) for r in ff.itertuples()]
 
+# ---- naming queue (#/name): ranking lives in naming_queue.py, this adds the image urls ----
+import naming_queue
+SKIPS = D / "naming_skips.json"   # {cid: {kind, against, ts}} — "different person" / "skip" answers; delete to reset
+def _queue_faces(cid, n):
+    top = faces[faces.cluster_id == cid].sort_values("det_score", ascending=False).drop_duplicates("photo_id").head(n)
+    return [dict(crop=f"/crop/{quote(r.face_id, safe='')}", photo=f"/cache/{quote(r.photo_id)}", box=[r.x1, r.y1, r.x2, r.y2], gallery=r.gallery) for r in top.itertuples()]
+def naming_queue_payload():
+    df, _ = photo_people()
+    if df is None: return dict(error="data/photo_people.parquet is missing — run photo_people.py and add_scene_scores.py first")
+    q = naming_queue.build_queue(faces, df, load_labels(), guests, exclude, naming_queue.load_skips(SKIPS))
+    for c in q["candidates"]:
+        if "cid" in c:
+            c["faces"] = _queue_faces(c["cid"], naming_queue.MAX_CROPS); c["context"] = c["faces"][:naming_queue.MAX_CONTEXT]
+        if c["kind"] == "fragment": c["target_faces"] = _queue_faces(c["target"], 6)
+        for n in c.get("near", []): n["face"] = f"/api/face?cid={n['cid']}"
+        for s in c.get("costars", []): s["face"] = f"/api/face?cid={s['cid']}"
+    return q
+
 def crop(face_id, size=160, pad=.45):
     out = CROPS / (re.sub(r"[^\w.-]", "_", face_id) + f"_{size}.jpg")
     if not out.exists():
@@ -590,6 +608,7 @@ td img{{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
                                               photos=int(stats.loc[int(f.cluster_id), "photos"]) if int(f.cluster_id) in stats.index else 1,
                                               box=[round(f.x1), round(f.y1), round(f.x2), round(f.y2)], det=round(float(f.det_score), 2)) for f in ff.itertuples()]))
         if u.path == "/api/names": return self._json({str(k): v for k, v in name_map().items()})
+        if u.path == "/api/naming_queue": return self._json(naming_queue_payload())
         if u.path == "/api/review_queue": return self._json(review_queue_payload(include_all=q.get("all", ["0"])[0] in ("1", "true")))
         if u.path == "/api/review_thumb":
             pid = unquote(q.get("pid", [""])[0]).replace("/cache/", "")
@@ -680,6 +699,11 @@ td img{{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
                 sel = [str(x) for x in body.get("photo_ids", [])][:16]
                 tmp = (D / "our_picks.json").with_suffix(".tmp"); tmp.write_text(json.dumps(sel)); tmp.replace(D / "our_picks.json")
             return self._json(dict(ok=True, n=len(sel)))
+        if u.path == "/api/naming_skip":   # {cid, kind: fragment|unknown, against?} — never touches labels
+            if body.get("kind") not in ("fragment", "unknown") or not str(body.get("cid", "")).lstrip("-").isdigit():
+                return self._json(dict(ok=False, msg="kind must be fragment or unknown, cid an integer"), 400)
+            with lock: naming_queue.add_skip(SKIPS, int(body["cid"]), body["kind"], body.get("against"))
+            return self._json(dict(ok=True))
         if u.path == "/api/undo":
             with lock:
                 lines = HIST.read_text().splitlines() if HIST.exists() else []
