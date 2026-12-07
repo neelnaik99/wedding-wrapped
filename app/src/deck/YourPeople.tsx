@@ -3,7 +3,7 @@ import FaceImg from "./FaceImg"
 import { useDeckExtras } from "./DeckContext"
 import { MapBody, MapPills } from "./GroupMap"
 import type { OpenFn } from "./Selection"
-import { mapHref, mapsOf, pickMap } from "@/lib/people"
+import { mapHref, mapKey, mapsOf, photosTogether, pickMap } from "@/lib/people"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
 import type { CoStar, Wrapped } from "@/types"
@@ -62,7 +62,7 @@ export default function YourPeople({
         <div className="mt-7">
           <MapPills maps={maps} current={cur.id} onPick={setMapId} />
           <MapBody
-            key={cur.id}
+            key={mapKey(cur)}
             map={cur.map}
             onOpen={onOpen}
             inline
@@ -104,7 +104,7 @@ function TopTie({ c, accent }: { c: CoStar; accent: string }) {
         <p className="eyebrow">Most photographed with</p>
         <p className="h-serif mt-1 text-[22px] leading-tight text-ink lg:text-[26px]">
           You and {c.name.split(" ")[0]} were in{" "}
-          <span style={{ color: accent }}>{fmt(c.n)}</span> photos together
+          <span style={{ color: accent }}>{fmt(c.n)}</span> {photosTogether(c.n).replace(/^\S+ /, "")}
         </p>
       </div>
     </div>

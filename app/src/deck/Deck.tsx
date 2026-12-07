@@ -12,7 +12,7 @@ import FeaturedGrid from "./FeaturedGrid"
 import PhotoWall from "./PhotoWall"
 import AllPhotos from "./AllPhotos"
 import GroupMap from "./GroupMap"
-import { centreLabel, mapsOf, readMapHash } from "@/lib/people"
+import { centreLabel, controlOwnsKey, mapsOf, readMapHash } from "@/lib/people"
 import DownloadBar from "./DownloadBar"
 import Lightbox, { type LightboxState } from "./Lightbox"
 import { DeckExtrasProvider, type DeckExtras } from "./DeckContext"
@@ -357,7 +357,8 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
       if (document.querySelector('[role="dialog"]')) return
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
-      if (t && /^(BUTTON|A)$/.test(t.tagName) && e.key === " ") return
+      // Space on a control (a button, a link, a face on the map) is that control's, not a page turn
+      if (e.key === " " && (e.defaultPrevented || controlOwnsKey(t && { tagName: t.tagName, role: t.getAttribute("role") }))) return
       let dir = 0
       if (e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && !e.shiftKey)) dir = 1
       else if (e.key === "ArrowUp" || e.key === "PageUp" || (e.key === " " && e.shiftKey)) dir = -1

@@ -2,7 +2,8 @@
 
 usage: python synthetic_wedding.py <root>   writes <root>/data, <root>/cache and <root>/guests.csv
 Who is who (tests/test_build_e2e.py relies on this): 15 and 50 are the couple; Omar (6) is strong only
-with the couple; Zed (7) has one tie; "Uma Unnamed" is on the guest list and in no photo."""
+with the couple; Zed (7) has one tie; Pia (11) grades far below her bar in every photo she shares;
+"Uma Unnamed" is on the guest list and in no photo."""
 import sys, json, csv
 from pathlib import Path
 import numpy as np, pandas as pd, cv2
@@ -14,7 +15,8 @@ P = {15: ("Groom G", "Couple", (40, 40, 160)), 50: ("Bride B", "Couple", (160, 4
      3: ("Dev Shah", "Shah", (200, 120, 40)), 4: ("Mira Shah", "Shah", (180, 60, 160)),
      5: ("Ivy Iyer", "", (40, 160, 160)), 6: ("Omar Only-Couple", "", (120, 120, 40)),
      7: ("Zed One-Tie", "", (90, 90, 90)), 8: ("Kai Lee", "Lee", (30, 100, 200)),
-     9: ("Lia Lee", "Lee", (200, 100, 30)), 10: ("Noor Khan", "", (100, 30, 200))}
+     9: ("Lia Lee", "Lee", (200, 100, 30)), 10: ("Noor Khan", "", (100, 30, 200)),
+     11: ("Pia Low-Score", "", (30, 30, 30))}
 EVENTS = [("HALDI", "2026:04:24 10"), ("SANGEET", "2026:04:24 19"), ("WEDDING", "2026:04:25 10"), ("RECEPTION PARTY", "2026:04:25 20")]
 faces, pp, photos, feats = [], [], [], []
 n = 0
@@ -53,6 +55,10 @@ many([1, 8], 1)                             # one shared photo: not a tie
 many([6], 7); many([6, 15, 50], 12); many([6, 15], 5); many([6, 1], 1); many([6, 2], 1)   # Omar: only the couple are strong
 many([7], 6); many([7, 5], 4); many([7, 15], 2)                                             # Zed: one tie
 many([1, 2, 8, 9, 10, 5], 3)
+k0 = len(pp); many([11, 1], 3); many([11, 2], 3)       # Pia: two ties on paper, no shared photo she looks fine in
+for r in pp[k0:]:
+    if r["cluster_id"] == 11: r["look"] = r["look_rank"] = 0.001; r["good"] = 0
+many([11], 6)
 
 f = pd.DataFrame(faces)
 f.drop(columns=["cluster_id"]).to_parquet(D / "faces.parquet")

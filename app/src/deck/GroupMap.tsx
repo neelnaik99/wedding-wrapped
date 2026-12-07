@@ -4,7 +4,7 @@ import FaceImg, { initialOf } from "./FaceImg"
 import { track } from "./beacon"
 import type { GroupMap as GroupMapData, MapPhoto } from "@/types"
 import type { OpenFn } from "./Selection"
-import { cleanCombo, comboHits, pickMap, previewClass, PREVIEW_MAX, type MapEntry } from "@/lib/people"
+import { cleanCombo, comboHits, mapKey, pickMap, previewClass, PREVIEW_MAX, type MapEntry } from "@/lib/people"
 import { cn } from "@/lib/utils"
 
 /** Below this the ring wraps onto an upper-270° arc so 3/9 o'clock labels stay on-canvas. */
@@ -450,7 +450,7 @@ export default function GroupMap({
     <Card free top>
       <MapPills maps={maps} current={cur.id} onPick={setId} />
       <MapBody
-        key={cur.id}
+        key={mapKey(cur)}
         map={cur.map}
         onOpen={onOpen}
         initialCombo={cur.id === first?.id ? initialCombo : []}

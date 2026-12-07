@@ -98,24 +98,53 @@ def solos(viewer, people, members_of, clean_look, n=12):
     return [pid for _, pid in rows[:n]]
 
 
+def plan(viewer, shared, couple, household, members_of, look_of, margin, has_face=lambda c: True):
+    """Who is on the viewer's map and which photos it shows: (people, [(photo_id, courtesy)]),
+    or None when there is no map.
+
+    select_people counts shared photos; this also checks the photos the viewer may actually see
+    (`visible`). Someone with no such photo would be a node no tap can reach, so they are left
+    out, and the tie gate is applied again to who remains. Without that, a guest who grades
+    below medium in every shared photo would get a map of one lone node."""
+    people = [c for c in select_people(shared, couple, household) if has_face(c)]
+    while True:
+        if n_ties({c: shared[c] for c in people}, couple) < MIN_TIES:
+            return None
+        on_map = {viewer, *people}
+        shown = visible(viewer, [(pid, sorted(members_of[pid] & on_map))
+                                 for pid in pool(viewer, people, members_of, look_of)], margin)
+        seen = set().union(*(members_of[pid] for pid, _ in shown)) if shown else set()
+        kept = [c for c in people if c in seen]
+        if kept == people:
+            return people, shown
+        people = kept
+
+
 # ---- the wrapped.groups entry ----
 def entry(viewer, people, info, pair_count, metas):
     """The viewer's `wrapped.groups` entry: {id, name, members, map}.
 
-    info: {cid: {name, first, face, url}} for the viewer and the people. Someone with no face
-    crop is left off (as on group maps), and out of every photo's `mem` so no caption names a
-    person who is not a node. pair_count(a, b) is the photos two people share; an edge needs
-    MIN_SHARED. metas: the viewer's map photos, [{id, s, l, t, gallery, mem, courtesy}]."""
+    info: {cid: {name, first, face}} for the viewer and the people. Someone with no face crop is
+    left off (as on group maps), and out of every photo's `mem` so no caption names a person
+    who is not a node. metas: the viewer's map photos, [{id, s, l, t, gallery, mem, courtesy}].
+    Edges: viewer–person uses pair_count(viewer, person), the photos the two share. An edge
+    between two other people is counted over `metas` only — photos the viewer is in. How many
+    photos two other guests share elsewhere is not the viewer's to see. An edge needs MIN_SHARED.
+    The entry carries no link to anyone else's Deck."""
     from group_explorer import member_map_payload
     people = [c for c in people if info.get(c, {}).get("face")]
     on_map = {viewer, *people}
     nodes = [dict(cid=c, name=info[c]["name"], first=info[c]["first"], face=info[c].get("face"))
              for c in [viewer] + people]
-    ordered = sorted(on_map)
-    edges = [[a, b, pair_count(a, b)] for i, a in enumerate(ordered) for b in ordered[i + 1:]
-             if pair_count(a, b) >= MIN_SHARED]
     photos = [dict(m, mem=[c for c in m["mem"] if c in on_map]) for m in metas]
+    def weight(a, b):
+        if viewer in (a, b):
+            return pair_count(a, b)
+        return sum(1 for m in photos if a in m["mem"] and b in m["mem"])
+    ordered = sorted(on_map)
+    edges = [[a, b, weight(a, b)] for i, a in enumerate(ordered) for b in ordered[i + 1:]
+             if weight(a, b) >= MIN_SHARED]
     members = [dict(cid=c, name=info[c]["name"], first=info[c]["first"], face=info[c]["face"],
-                    together=pair_count(viewer, c), url=info[c].get("url")) for c in people]
+                    together=pair_count(viewer, c)) for c in people]
     members.sort(key=lambda m: (-m["together"], m["name"]))
     return dict(id=ID, name=NAME, members=members, map=member_map_payload(NAME, viewer, nodes, photos, edges))

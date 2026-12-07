@@ -140,7 +140,7 @@ def test_entry_shape():
     e = pm.entry(1, [2, 3], _info([1, 2, 3]), _pairs({(1, 2): 5, (1, 3): 9, (2, 3): 2}), METAS)
     assert (e["id"], e["name"]) == ("personal", "Your people")
     assert [(m["cid"], m["together"]) for m in e["members"]] == [(3, 9), (2, 5)]      # viewer left out, strongest first
-    assert e["members"][0] == dict(cid=3, name="Person 3", first="P3", face="../img/face_3.jpg", together=9, url="/tok3/")
+    assert e["members"][0] == dict(cid=3, name="Person 3", first="P3", face="../img/face_3.jpg", together=9)
     m = e["map"]
     assert m["me"] == 1 and m["name"] == "Your people" and m["photos"] == METAS
     assert sorted(n["cid"] for n in m["members"]) == [1, 2, 3]
@@ -168,3 +168,53 @@ def test_entry_drops_people_without_a_face():
 def test_entry_layout_is_deterministic():
     args = (1, [2, 3, 4], _info([1, 2, 3, 4]), _pairs({(1, 2): 5, (1, 3): 5, (1, 4): 5, (2, 3): 3}), METAS)
     assert json.dumps(pm.entry(*args), sort_keys=True) == json.dumps(pm.entry(*args), sort_keys=True)
+
+
+# ---- final review ----
+def _plan(spec, margins, shared, couple=frozenset(), household=frozenset(), has_face=lambda c: True):
+    mem, look = _lib(spec)
+    return pm.plan(1, shared, couple, household, mem, look, _margin(margins), has_face)
+
+
+def test_plan_drops_people_with_no_photo_the_viewer_may_see():
+    # the viewer grades below medium in every photo with 3: 3 would be a node no tap can reach
+    spec = {"a1": ([1, 2], .9), "a2": ([1, 2], .8), "b1": ([1, 3], .9), "b2": ([1, 3], .8),
+            "c1": ([1, 4], .9), "c2": ([1, 4], .8)}
+    margins = {(p, 1): (-30.0 if p.startswith("b") else 5.0) for p in spec}
+    people, shown = _plan(spec, margins, {2: 2, 3: 2, 4: 2})
+    assert people == [2, 4] and sorted(p for p, _ in shown) == ["a1", "a2", "c1", "c2"]
+
+
+def test_plan_gives_no_map_when_too_few_people_survive():
+    # only one tie is left once the unseeable photos go: a lone-node map must never ship
+    spec = {"a1": ([1, 2], .9), "a2": ([1, 2], .8), "b1": ([1, 3], .9), "b2": ([1, 3], .8)}
+    margins = {(p, 1): (-30.0 if p.startswith("b") else 5.0) for p in spec}
+    assert _plan(spec, margins, {2: 2, 3: 2}) is None
+    assert _plan(spec, {(p, 1): -30.0 for p in spec}, {2: 2, 3: 2}) is None
+
+
+def test_plan_leaves_out_people_without_a_face_before_the_gate():
+    spec = {"a1": ([1, 2], .9), "a2": ([1, 2], .8), "b1": ([1, 3], .9), "b2": ([1, 3], .8)}
+    assert _plan(spec, {(p, 1): 5.0 for p in spec}, {2: 2, 3: 2}, has_face=lambda c: c != 3) is None
+
+
+def test_plan_keeps_everyone_when_all_photos_are_fine():
+    spec = {"a1": ([1, 2], .9), "a2": ([1, 2], .8), "b1": ([1, 3], .9), "b2": ([1, 3], .8)}
+    people, shown = _plan(spec, {(p, 1): 5.0 for p in spec}, {2: 2, 3: 2})
+    assert people == [2, 3] and len(shown) == 4
+
+
+def test_edges_between_other_people_count_only_photos_with_the_viewer():
+    # 2 and 3 share 17 photos across the wedding; the viewer is in one of them. That number is
+    # not the viewer's to see: the edge is drawn from the viewer's own map photos.
+    one = [dict(METAS[0], id="W/a.jpg")]
+    e = pm.entry(1, [2, 3], _info([1, 2, 3]), _pairs({(1, 2): 5, (1, 3): 9, (2, 3): 17}), one)
+    assert sorted((a, b, w) for a, b, w, _ in e["map"]["edges"]) == [(1, 2, 5), (1, 3, 9)]
+    two = one + [dict(METAS[0], id="W/b.jpg")]
+    e = pm.entry(1, [2, 3], _info([1, 2, 3]), _pairs({(1, 2): 5, (1, 3): 9, (2, 3): 17}), two)
+    assert sorted((a, b, w) for a, b, w, _ in e["map"]["edges"]) == [(1, 2, 5), (1, 3, 9), (2, 3, 2)]
+
+
+def test_entry_carries_no_link_to_another_guests_deck():
+    e = pm.entry(1, [2, 3], _info([1, 2, 3]), _pairs({(1, 2): 5, (1, 3): 9}), METAS)
+    assert "url" not in json.dumps(e)

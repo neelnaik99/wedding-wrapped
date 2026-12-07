@@ -467,15 +467,15 @@ def main():
             me = m["cluster"]
             shared = {c: n_ for c, n_ in shared_by.get(me, {}).items() if c in who}
             home = {c for c, p_ in party_of.items() if p_ and p_ == party_of.get(me) and c != me}
-            chosen = [c for c in personal_map.select_people(shared, couple_set, home) if ensure_face(c)]
-            if personal_map.n_ties({c: shared[c] for c in chosen}, couple_set) < personal_map.MIN_TIES:
-                continue                       # 0 or 1 tie: the Deck shows the simpler section, never a sparse map
-            info = {c: dict(who.get(c) or dict(name=m["name"], first=m["first"]), face=ensure_face(c),
-                            url=f"/{by_cid[c]['token']}/" if c in by_cid else None) for c in [me] + chosen}
+            planned = personal_map.plan(me, shared, couple_set, home, mem_of_photo, look_of_photo, _margin,
+                                        has_face=lambda c: bool(ensure_face(c)))
+            if planned is None:
+                continue                       # too few ties with a photo to show: the simpler section, never a sparse map
+            chosen, shown = planned
+            info = {c: dict(who.get(c) or dict(name=m["name"], first=m["first"]), face=ensure_face(c))
+                    for c in [me] + chosen}
             on_map = {me, *chosen}
             in_frame = lambda pid: sorted(mem_of_photo[pid] & on_map)
-            shown = personal_map.visible(
-                me, [(pid, in_frame(pid)) for pid in personal_map.pool(me, chosen, mem_of_photo, look_of_photo)], _margin)
             metas = [dict(_meta(pid, in_frame(pid)), courtesy=bad) for pid, bad in shown]
             metas += [dict(_meta(pid, [me]), courtesy=False)
                       for pid in personal_map.solos(me, chosen, mem_of_photo, _clean_look(me))]

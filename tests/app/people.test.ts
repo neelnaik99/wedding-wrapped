@@ -72,3 +72,28 @@ test("the inline preview is two rows: 4 photos on a phone, 6 on a tablet, 8 on a
   assert.equal(previewClass(6), "hidden lg:block")
   assert.equal(previewClass(7), "hidden lg:block")
 })
+
+// ---- final review ----
+import { mapKey, photosTogether, controlOwnsKey } from "../../app/src/lib/people.ts"
+
+test("a map's key changes with its centre, so a combination never carries to another member's map", () => {
+  const ann = { id: "personal", name: "Your people", map: map(1, [3]) }
+  const bob = { id: "personal", name: "Your people", map: map(2, [4]) }
+  assert.notEqual(mapKey(ann), mapKey(bob))
+  assert.equal(mapKey(ann), "personal:1")
+})
+
+test("one photo is a photo", () => {
+  assert.equal(photosTogether(1), "1 photo together")
+  assert.equal(photosTogether(2), "2 photos together")
+  assert.equal(photosTogether(1234), "1,234 photos together")
+})
+
+test("Space on a control belongs to the control, not to the Deck's paging", () => {
+  assert.equal(controlOwnsKey({ tagName: "BUTTON", role: null }), true)
+  assert.equal(controlOwnsKey({ tagName: "A", role: null }), true)
+  assert.equal(controlOwnsKey({ tagName: "g", role: "button" }), true)      // a face on the map
+  assert.equal(controlOwnsKey({ tagName: "FIGURE", role: "button" }), true) // a preview photo
+  assert.equal(controlOwnsKey({ tagName: "DIV", role: null }), false)
+  assert.equal(controlOwnsKey(null), false)
+})

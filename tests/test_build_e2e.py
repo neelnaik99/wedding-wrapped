@@ -82,3 +82,20 @@ def test_household_decks_carry_the_map_without_links_to_other_decks(built):
 def test_the_deploy_check_agrees(built):
     out = _run(built[0], "photo_rule.py", "--check", "site_guest")
     assert out.returncode == 0 and "0 problem(s)" in out.stdout, out.stdout[-2000:]
+
+
+def test_a_guest_who_grades_badly_in_every_shared_photo_gets_no_lone_node_map(built):
+    # Pia (11) shares 3 photos each with Asha and Ravi but is below her bar in all of them
+    w = _wrapped(built[0])
+    assert w[11]["groups"] == []
+    assert 11 not in [n["cid"] for n in w[1]["groups"][0]["map"]["members"]] or \
+        any(11 in p["mem"] for p in w[1]["groups"][0]["map"]["photos"])
+
+
+def test_no_per_person_page_links_to_another_guests_deck(built):
+    root, _ = built
+    man = json.loads((root / "data" / "send_manifest.json").read_text())
+    for m in man:
+        g = json.loads((root / "site_guest" / m["token"] / "wrapped.json").read_text())["groups"]
+        personal = [x for x in g if x["id"] == "personal"]
+        assert all(tok["token"] not in json.dumps(personal) for tok in man if tok["token"] != m["token"])

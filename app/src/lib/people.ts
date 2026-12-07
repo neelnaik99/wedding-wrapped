@@ -55,6 +55,23 @@ export function comboHits(photos: MapPhoto[], combo: number[]): MapPhoto[] {
   return photos.filter((p) => combo.every((c) => p.mem.includes(c)))
 }
 
+/** React key for a mounted map. Two Household members' personal maps share the id "personal",
+ *  so the centre is part of the key: a combination built on one never carries to the other. */
+export function mapKey(m: MapEntry): string {
+  return `${m.id}:${m.map.me}`
+}
+
+/** "1 photo together", "2 photos together". */
+export function photosTogether(n: number): string {
+  return `${n.toLocaleString("en-US")} photo${n === 1 ? "" : "s"} together`
+}
+
+/** True when a key press on this element belongs to the element (a button, a link, or anything
+ *  with role="button" such as a face on the map), so the Deck must not also page on it. */
+export function controlOwnsKey(t: { tagName: string; role: string | null } | null): boolean {
+  return !!t && (/^(BUTTON|A)$/.test(t.tagName) || t.role === "button")
+}
+
 /** The inline map shows a two-row preview: 2 columns on a phone, 3 from `sm`, 4 from `lg`. */
 export const PREVIEW_MAX = 8
 /** Tailwind classes that hide preview tile `i` where it would start a third row. A hidden
