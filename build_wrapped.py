@@ -48,7 +48,7 @@ def tier_of(cid, n_photos, overrides=None):
 
 def graph_tier_of(n_ties):
     """Connection gate (DESIGN.md) — overrides the tier table for the graph/finder section."""
-    return "finder" if n_ties >= 4 else "face_row" if n_ties >= 2 else "pair" if n_ties >= 1 else "none"
+    return "finder" if n_ties >= 2 else "pair" if n_ties >= 1 else "none"
 PHOTOG_URL = "https://example.pixieset.com"   # TODO(user): confirm the guest-facing gallery URL
 COUPLE_NAME, DATES = "Preethi & Neel", "April 24–25, 2026"
 EVENT_ORDER = ["GREH SHANTI", "HALDI", "SANGEET", "GROOM MORNING", "BRIDE MORNING", "COUPLE SHOOT", "WEDDING", "RECEPTION COUPLE", "RECEPTION PARTY"]
@@ -246,7 +246,8 @@ def build(cid, name, slug, curated=True, site_dir=None, draft=False, gap=120, ja
     # ---- tier (issue #32) + derived palette tokens (issue #31) + connection gate ----
     tier = tier_of(cid, n_photos, ctx.get("tier_overrides"))
     tokens = guest_palette.build_tokens(cid, pp, my_ids, override=(ctx.get("palette_overrides") or {}).get(str(cid)))
-    n_ties = sum(1 for c in costars if c.get("n", 0) >= 2)   # labeled co-stars with a real tie (>=2 shared photos)
+    # a tie: a named co-star who is not one of the couple, with 2+ shared photos (personal_map.n_ties)
+    n_ties = sum(1 for c in costars if c.get("labeled") and not c.get("couple") and c.get("n", 0) >= 2)
     graph_tier = graph_tier_of(n_ties)
 
     # ---- full pool (issue #39): every photo of the guest, zoned for the all-photos tab ----
