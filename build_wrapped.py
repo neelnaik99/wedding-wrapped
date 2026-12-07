@@ -75,7 +75,7 @@ def load_ctx():
     cp["score"] = cp.sharpness.rank(pct=True)
     picks = cp.sort_values("score", ascending=False).groupby("gallery").head(2).sort_values("t")
     picks = picks[picks.gallery.isin(["HALDI", "SANGEET", "WEDDING", "COUPLE SHOOT", "RECEPTION COUPLE", "RECEPTION PARTY"])].head(10)
-    manual = D / "our_picks.json"   # hand-curated by the couple at /picks — overrides the auto list
+    manual = D / "our_picks.json"   # legacy hand-curated list (the /picks page is gone; #/event-highlights imports it once) — still overrides the auto list for per-person `picks`
     couple_picks = (json.loads(manual.read_text()) or list(picks.photo_id)) if manual.exists() else list(picks.photo_id)
     # telemetry endpoint (issue #39): read-if-exists like tokens.json; absent -> beacon no-ops client-side
     tf = D / "telemetry.json"

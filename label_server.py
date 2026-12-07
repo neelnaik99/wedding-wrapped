@@ -183,11 +183,30 @@ def breakdown(pid, df, nm):
                  face=f"/crop/{quote(r.face_id, safe='')}", box=None) for r in ff.itertuples()]
 
 # ---- naming queue (#/name): ranking lives in naming_queue.py, this adds the image urls ----
+import event_highlights
 import naming_queue
+EVENT_ORDER, EVENT_NICE = event_highlights._events()
 SKIPS = D / "naming_skips.json"   # {cid: {kind, against, ts}} — "different person" / "skip" answers; delete to reset
 def _queue_faces(cid, n):
     top = faces[faces.cluster_id == cid].sort_values("det_score", ascending=False).drop_duplicates("photo_id").head(n)
     return [dict(crop=f"/crop/{quote(r.face_id, safe='')}", photo=f"/cache/{quote(r.photo_id)}", box=[r.x1, r.y1, r.x2, r.y2], gallery=r.gallery) for r in top.itertuples()]
+def _gallery_of():
+    return dict(zip(photos.photo_id, photos.gallery))
+
+def highlight_candidates(event):
+    """Picker tiles for one event (event_highlights.candidates) + the admin image url."""
+    lb = load_labels()
+    names, not_guest = {}, set()
+    for c, l in lb.items():
+        if l.get("status") == "not_guest": not_guest.add(int(c)); continue
+        t = naming_queue.resolve_labeled(lb, int(c))
+        if t is not None: names[int(c)] = lb[str(t)].get("name")
+    df, _ = photo_people()
+    if df is None: df = pd.DataFrame(columns=["photo_id", "cluster_id", "prom", "size", "score", "look", "blink", "n_faces"])
+    bars = {int(k): float(v["value"]) for k, v in thresholds().items()}
+    tiles = event_highlights.candidates(df, photos, names, not_guest | exclude, bars, {15, 50}, event)
+    return [dict(t, url=f"/cache/{quote(t['photo_id'])}") for t in tiles]
+
 def naming_queue_payload():
     df, _ = photo_people()
     if df is None: return dict(error="data/photo_people.parquet is missing — run photo_people.py and add_scene_scores.py first")
@@ -421,22 +440,6 @@ class H(SimpleHTTPRequestHandler):
             if not cids: return self._json(dict(count=0, photos=[], by_event={}))
             return self._json(shared_photos(cids, q.get("event", [None])[0], int(q.get("limit", ["400"])[0])))
         if u.path == "/api/wrapped": return self._json(wrapped_list())
-        if u.path == "/api/ourpicks":
-            sel = json.loads((D / "our_picks.json").read_text()) if (D / "our_picks.json").exists() else []
-            both = faces[faces.cluster_id.isin([15, 50])].groupby("photo_id").cluster_id.nunique()
-            ids = set(both[both == 2].index)
-            cand = photos[photos.photo_id.isin(ids)].copy()
-            nf = faces.groupby("photo_id").face_id.count()
-            cand["nf"] = cand.photo_id.map(nf)
-            df, _wc2 = photo_people()
-            if df is not None:
-                q = df[df.cluster_id.isin([15, 50])].groupby("photo_id")["look"].mean()
-                cand["q"] = cand.photo_id.map(q).fillna(0)
-            else: cand["q"] = 0
-            cand = cand.sort_values("q", ascending=False).head(300)
-            return self._json(dict(selected=sel, candidates=[dict(photo_id=r.photo_id, url=f"/cache/{quote(r.photo_id)}",
-                gallery=r.gallery, t=str(r.taken_at)[11:16], nf=int(r.nf)) for r in cand.itertuples()]))
-        if u.path == "/picks": return self._file(HERE / "picks_ui.html", "text/html; charset=utf-8")
         if u.path == "/api/groups":
             g = json.loads((D / "groups.json").read_text()) if (D / "groups.json").exists() else {"groups": []}
             return self._json(dict(groups=_groups_with_together(g.get("groups", []))))
@@ -609,6 +612,17 @@ td img{{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
                                               box=[round(f.x1), round(f.y1), round(f.x2), round(f.y2)], det=round(float(f.det_score), 2)) for f in ff.itertuples()]))
         if u.path == "/api/names": return self._json({str(k): v for k, v in name_map().items()})
         if u.path == "/api/naming_queue": return self._json(naming_queue_payload())
+        if u.path == "/api/event_highlights":
+            try: doc = event_highlights.load()
+            except ValueError as e: return self._json(dict(error=str(e)), 500)
+            n = photos.groupby("gallery").photo_id.count().to_dict()
+            return self._json(dict(doc=doc, max=event_highlights.MAX_PER_EVENT,
+                                   events=[dict(key=k, title=EVENT_NICE.get(k, k.title()), n_photos=int(n[k])) for k in EVENT_ORDER if n.get(k)],
+                                   import_available=(D / "our_picks.json").exists() and not doc["events"]))
+        if u.path == "/api/event_highlights/candidates":
+            ev = q.get("event", [""])[0]
+            if ev not in EVENT_ORDER: return self._json(dict(error=f"unknown event {ev}"), 400)
+            return self._json(dict(event=ev, candidates=highlight_candidates(ev)))
         if u.path == "/api/review_queue": return self._json(review_queue_payload(include_all=q.get("all", ["0"])[0] in ("1", "true")))
         if u.path == "/api/review_thumb":
             pid = unquote(q.get("pid", [""])[0]).replace("/cache/", "")
@@ -694,11 +708,15 @@ td img{{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
                         if x["id"] == body["id"]: x["members"] = [m for m in x["members"] if m not in set(int(c) for c in body["cids"])]
                 tmp = gf.with_suffix(".tmp"); tmp.write_text(json.dumps(g, indent=1, ensure_ascii=False)); tmp.replace(gf)
             return self._json(dict(ok=True, groups=_groups_with_together(g["groups"])))
-        if u.path == "/api/ourpicks":
+        if u.path == "/api/event_highlights":   # {doc} — the couple's hand-pick; publishing still needs a rebuild + redeploy
             with lock:
-                sel = [str(x) for x in body.get("photo_ids", [])][:16]
-                tmp = (D / "our_picks.json").with_suffix(".tmp"); tmp.write_text(json.dumps(sel)); tmp.replace(D / "our_picks.json")
-            return self._json(dict(ok=True, n=len(sel)))
+                try: doc = event_highlights.save(body.get("doc") or {}, _gallery_of())
+                except (ValueError, KeyError, TypeError, AttributeError) as e: return self._json(dict(ok=False, msg=str(e) or "not a picks document"), 400)
+            return self._json(dict(ok=True, doc=doc))
+        if u.path == "/api/event_highlights/import":   # the old "Our picks" list, sorted by event; not saved here
+            f = D / "our_picks.json"
+            picks = json.loads(f.read_text()) if f.exists() else []
+            return self._json(dict(ok=True, doc=event_highlights.import_picks([str(x) for x in picks], _gallery_of())))
         if u.path == "/api/naming_skip":   # {cid, kind: fragment|unknown, against?} — never touches labels
             if body.get("kind") not in ("fragment", "unknown") or not str(body.get("cid", "")).lstrip("-").isdigit():
                 return self._json(dict(ok=False, msg="kind must be fragment or unknown, cid an integer"), 400)

@@ -93,3 +93,49 @@ def site_payload(doc, emit):
     return [dict(key=e["key"], title=nice.get(e["key"], e["key"].title()), note=e.get("note", ""),
                  photos=[dict(s=emit(p, 500, "s"), l=emit(p, 1400, "l")) for p in e["photos"]])
             for e in doc.get("events") or [] if e.get("photos")]
+
+
+# ---- the picker (#/event-highlights) ----
+PROMINENT_PROM, PROMINENT_SIZE = 0.4, 48   # the courtesy rule's "prominent" (curation.courtesy_adjust)
+BAD_BELOW_BAR = 15                         # curation.GRADE_MEDIUM_BAND: further below the bar than this = "bad"
+
+
+def candidates(pp, photos, names, not_guest, bars, couple, event):
+    """Every photo of one event as a picker tile, best first.
+
+    pp: photo_people rows (photo_id, cluster_id, prom, size, score, look, blink, n_faces).
+    photos: photo_id, gallery, taken_at. names: cid -> label name. not_guest: cids marked not a
+    guest. bars: cid -> that person's score bar. couple: the couple's cids.
+
+    A tile lists the prominent people in frame and warns when one of them grades "bad" against
+    their own bar or blinks. A warned photo is still selectable: the couple decides."""
+    ev = photos[photos.gallery == event]
+    rows = pp[pp.photo_id.isin(set(ev.photo_id))] if len(pp) else pp
+    by_photo = {pid: g for pid, g in rows.groupby("photo_id")} if len(rows) else {}
+    out = []
+    for r in ev.itertuples():
+        g = by_photo.get(r.photo_id)
+        people, q, n_faces, both = [], 0.0, 0, False
+        if g is not None:
+            n_faces = int(g.n_faces.iloc[0])
+            both = couple <= set(int(c) for c in g.cluster_id)
+            prom = g[(g.prom >= PROMINENT_PROM) & (g["size"] >= PROMINENT_SIZE)].sort_values("size", ascending=False)
+            if len(prom):
+                q = round(float(prom.look.mean()), 3)
+            for f in prom.itertuples():
+                cid = int(f.cluster_id)
+                warn = ("blink" if int(f.blink) else
+                        "below their bar" if cid in bars and float(f.score) < bars[cid] - BAD_BELOW_BAR else None)
+                name = names.get(cid) or ("not a guest" if cid in not_guest else "unnamed")
+                people.append(dict(cid=cid, name=name, warn=warn))
+            rank = lambda p: 0 if p["cid"] in names else 1 if p["cid"] in not_guest else 2
+            people.sort(key=rank)   # stable: named first, then vendors, then unnamed
+        out.append(dict(photo_id=r.photo_id, t=str(r.taken_at)[11:16], n_faces=n_faces, couple=both, q=q,
+                        people=people, warn=any(p["warn"] for p in people)))
+    out.sort(key=lambda t: -t["q"])
+    return out
+
+
+def import_picks(picks, gallery_of):
+    """The old flat "Our picks" list as a picks doc: each known photo under its own event."""
+    return normalise({"events": [{"key": gallery_of[p], "photos": [p]} for p in picks if p in gallery_of]}, gallery_of)
