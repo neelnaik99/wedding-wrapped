@@ -12,6 +12,8 @@ __pycache__/
 data/labels.json
 data/labels_history.jsonl
 data/naming_skips.json
+data/event_highlights.json
+data/event_highlights_published.json
 data/tokens.json
 data/send_manifest.json
 data/households.json

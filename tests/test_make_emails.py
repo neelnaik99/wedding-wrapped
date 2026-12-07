@@ -118,3 +118,32 @@ def test_households_with_members_are_unchanged_by_deck_records():
 def test_every_row_has_the_same_columns():
     emails, no_email = _hl_rows()
     assert len({tuple(r) for r in emails}) == 1 and len({tuple(r) for r in no_email}) == 1
+
+
+def test_a_shared_address_stops_before_any_file_is_written(tmp_path, monkeypatch):
+    # final review 1: the send list must not be refreshed when Login can't be built from it
+    import csv, json, pytest
+    import make_emails
+    guests = tmp_path / "guests.csv"
+    with open(guests, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["first name", "last name", "party", "email", "phone number", "envelope name"])
+        w.writeheader()
+        w.writerow(_g("Ann", "Lee", "p1", "mum@example.com"))
+        w.writerow(_g("Dev", "Shah", "Shah", "mum@example.com"))
+    (tmp_path / "send_manifest.json").write_text(json.dumps([_m("Ann Lee", "Ann", "persontokA1", "hhtokenAB", 90)]))
+    (tmp_path / "households.json").write_text(json.dumps(
+        [dict(key="Shah", token="hhtokenSH", url=f"{BASE}/h/hhtokenSH/", title="Dev", members=[], mode="highlights")]))
+    monkeypatch.setattr(make_emails, "D", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["make_emails.py", "--base-url", BASE, "--guests", str(guests)])
+    with pytest.raises(ValueError, match="mum@example.com"):
+        make_emails.main()
+    assert not (tmp_path / "emails.csv").exists() and not (tmp_path / "emails.json").exists()
+
+
+def test_a_guest_list_cell_with_stray_spaces_still_finds_its_household():
+    # final review 3: one spelling of the Household key for a guest-list row
+    rows = [{"first name": "Asha ", "last name": "", "party": "", "email": "asha@example.com",
+             "phone number": "", "envelope name": ""}]
+    decks = [dict(key="solo:Asha", token="hhtokenAS", url=f"{BASE}/h/hhtokenAS/", title="Asha", members=[], mode="highlights")]
+    emails, no_email = household_rows([], rows, BASE, "s", decks=decks)
+    assert [e["to"] for e in emails] == ["asha@example.com"] and no_email == []

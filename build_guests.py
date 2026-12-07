@@ -69,6 +69,27 @@ def _mint(tokens, key):
     return tokens[key]
 
 
+def _hh_token(tokens, key, gids, live):
+    """The token of a Household's Link, stable across a change of key.
+
+    A Household's key is its party, or a spelling of one guest's name — and that spelling differs
+    between a label and the guest list. So every build also records `hh:gid:<guest_id>` for each
+    member, and a Household whose key has no token yet takes over the token of one of its guests.
+    live: every Household key in this build; a token another live Household holds is never taken.
+    """
+    gids = [g for g in gids if g is not None]
+    tok = tokens.get(f"hh:{key}")
+    if tok is None:
+        held = {tokens.get(f"hh:{k}") for k in live if k != key}
+        tok = next((t for t in (tokens.get(f"hh:gid:{g}") for g in gids) if t and t not in held), None)
+        if tok is None:
+            tok = "".join(secrets.choice(ALPHABET) for _ in range(10))
+        tokens[f"hh:{key}"] = tok
+    for g in gids:
+        tokens[f"hh:gid:{g}"] = tok
+    return tok
+
+
 def _deck_url(base_url, tok):
     path = f"/{household.HUB_DIR}/{tok}/"
     return f"{base_url.rstrip('/')}{path}" if base_url else path
@@ -124,8 +145,9 @@ def build_household_decks(site, manifest, tokens, base_url, by_photo, ids_of, co
     """
     site = Path(site)
     decks = []
-    for key, rows in sorted(household.households(manifest).items()):
-        tok = _mint(tokens, f"hh:{key}")
+    by_key = household.households(manifest)
+    for key, rows in sorted(by_key.items()):
+        tok = _hh_token(tokens, key, [m.get("guest_id") for m in rows], set(by_key))
         members = []
         for m in rows:
             gdir = site / m["token"]
@@ -168,10 +190,10 @@ def build_highlights_only_decks(site, guest_rows, manifest, tokens, base_url, en
     have = set(household.households(manifest))
     named = {m.get("guest_id") for m in manifest if m.get("guest_id") is not None}
     decks = []
-    for key, hh in sorted(household.attending_households(guest_rows).items()):
-        if key in have or named & set(hh["ids"]):
-            continue
-        tok = _mint(tokens, f"hh:{key}")
+    todo = {key: hh for key, hh in household.attending_households(guest_rows).items()
+            if key not in have and not named & set(hh["ids"])}
+    for key, hh in sorted(todo.items()):
+        tok = _hh_token(tokens, key, hh["ids"], have | set(todo))
         doc = household_deck.highlights_only_json(
             household_deck.deck_title(envelopes.get(key, ""), hh["firsts"]), highlights, **cover)
         household_deck.write_household(Path(site) / household.HUB_DIR / tok, doc, bundle_html)
@@ -200,6 +222,36 @@ def load_highlights(gallery_of, cache_dir, path=event_highlights.PATH):
             if not (Path(cache_dir) / pid).is_file():
                 raise ValueError(f"{pid} (event {e['key']}) has no image in cache/")
     return doc
+
+
+PUBLISHED = D / "event_highlights_published.json"
+
+
+def retire_highlight_imgs(site, current, record=None):
+    """Delete the images of photos that were Event highlights in the last build and are not now.
+
+    An Event highlight was shown to every Household, so taking one down (ADR 0003) has to take
+    its file off the site too. Run before the Decks are built: a guest who is in the photo gets
+    it written again by their own Deck (every emit writes a missing file). `record` remembers
+    what the last build published. Returns the photo ids retired."""
+    record = Path(record or PUBLISHED)
+    try:
+        prev = json.loads(record.read_text())
+    except (OSError, ValueError):
+        prev = []
+    gone = []
+    for pid in sorted(set(p for p in prev if isinstance(p, str)) - set(current)):
+        safe = False
+        for sub in ("s", "l"):
+            root = (Path(site) / "img" / sub).resolve()
+            f = (root / pid).resolve()
+            if root in f.parents:
+                safe = True
+                if f.is_file(): f.unlink()
+        if safe: gone.append(pid)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(sorted(current)))
+    return gone
 
 
 def emit_site_img(site, pid, side, subdir):
@@ -259,6 +311,11 @@ def main():
     hl_ids = event_highlights.photo_ids(hl_doc)
     print(f"Event highlights: {len(hl_ids)} photo(s) across {len(hl_doc['events'])} event(s)"
           + ("" if hl_ids else " — none published, so no highlights section and no highlights-only Decks"))
+    if a.only:
+        print("  (--only: images of removed Event highlights stay on the site until the next full build)")
+    else:
+        gone = retire_highlight_imgs(site, hl_ids)
+        if gone: print(f"  retired the images of {len(gone)} removed Event highlight(s)")
 
     # one deck per guest: dedupe labeled clusters by guest_id (largest cluster wins)
     people = {}

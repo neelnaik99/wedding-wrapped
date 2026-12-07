@@ -41,6 +41,13 @@ def hh_key(party, name):
     return p if p else f"solo:{name}"
 
 
+def row_key(r):
+    """The Household key of one guest-list CSV row. Cells are stripped, so stray spaces in the
+    sheet never split a Household from its email, envelope name or highlights-only Deck."""
+    name = f'{(r.get("first name") or "").strip()} {(r.get("last name") or "").strip()}'.strip()
+    return hh_key(r.get("party", ""), name)
+
+
 def households(manifest):
     """Group manifest rows into households, biggest deck first within each.
 
@@ -63,7 +70,7 @@ def envelope_names(rows):
     """
     out = {}
     for r in rows:
-        k = hh_key(r.get("party", ""), f'{r["first name"]} {r["last name"]}')
+        k = row_key(r)
         env = (r.get("envelope name") or "").strip()
         if env and k not in out:
             out[k] = env
@@ -83,7 +90,7 @@ def attending_households(rows):
     out, attending = {}, set()
     for i, r in enumerate(rows):
         first = (r.get("first name") or "").strip()
-        k = hh_key(r.get("party", ""), f'{first} {(r.get("last name") or "").strip()}')
+        k = row_key(r)
         slot = out.setdefault(k, {"firsts": [], "ids": []})
         slot["ids"].append(i)
         if any((r.get(c) or "").strip().lower().startswith("attending") for c in ATTEND_COLUMNS):

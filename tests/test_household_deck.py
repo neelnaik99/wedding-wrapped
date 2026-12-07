@@ -424,7 +424,7 @@ def test_highlights_only_decks_are_built_for_attending_households_with_no_named_
 
 def test_household_keeps_its_token_when_it_becomes_highlights_only(tmp_path):
     _, tokens, decks = _hl_decks(tmp_path, tokens={"hh:Shah": "sentbefore"})
-    assert decks[0]["token"] == "sentbefore" and tokens == {"hh:Shah": "sentbefore"}
+    assert decks[0]["token"] == "sentbefore" and tokens["hh:Shah"] == "sentbefore"
 
 
 def test_no_highlights_only_decks_without_published_highlights(tmp_path):
@@ -480,3 +480,69 @@ def test_build_stops_on_a_highlight_whose_image_is_gone(tmp_path):
     (cache / "SANGEET" / "h2.jpg").write_bytes(b"x")
     assert [e["key"] for e in load_highlights(gal, cache, picks)["events"]] == ["SANGEET"]
     assert load_highlights(gal, cache, tmp_path / "none.json") == {"events": []}
+
+
+# ---- final review 2: a Household keeps its Link when its key changes spelling ----
+def test_a_no_party_guest_keeps_their_link_when_they_lose_their_name(tmp_path):
+    # row 4 was named "Solo N." (key solo:Solo N.); unnamed, the guest list keys them solo:Solo Namedelsewhere
+    manifest = [dict(name="Asha Rao", first="Asha", party="Rao", token="aaa", n_photos=5, guest_id=0, cluster=1)]
+    _, tokens, decks = _hl_decks(tmp_path, tokens={"hh:solo:Solo N.": "sentbefore", "hh:gid:4": "sentbefore"},
+                                 manifest=manifest)
+    assert {d["key"]: d["token"] for d in decks}["solo:Solo Namedelsewhere"] == "sentbefore"
+
+
+def test_household_decks_record_each_guest_id_and_reuse_it(tmp_path):
+    from build_guests import build_household_decks
+    site = tmp_path / "site"; bundle = tmp_path / "bundle.html"; bundle.write_text("bundle")
+    _guest_dir(site, "aaa", 1, ["W/a.jpg"])
+    manifest = [dict(name="Solo One", first="Solo", party="", token="aaa", n_photos=1, tier="group",
+                     email="", guest_id=7, cluster=1)]
+    # the Household was highlights-only before (keyed by the guest list's spelling), now it is named
+    tokens = {"hh:solo:Solo Uno": "sentbefore", "hh:gid:7": "sentbefore"}
+    decks = build_household_decks(site, manifest, tokens, "", {"W/a.jpg": {1}}, {1: {1}}, COUPLE, {},
+                                  photos=_photos(["W/a.jpg"]), bundle_html=bundle)
+    assert decks[0]["token"] == "sentbefore" and tokens["hh:solo:Solo One"] == "sentbefore"
+    fresh = {}
+    decks = build_household_decks(site, manifest, fresh, "", {"W/a.jpg": {1}}, {1: {1}}, COUPLE, {},
+                                  photos=_photos(["W/a.jpg"]), bundle_html=bundle)
+    assert fresh["hh:gid:7"] == decks[0]["token"] == fresh["hh:solo:Solo One"]
+
+
+def test_a_guest_id_never_hands_two_households_the_same_link():
+    from build_guests import _hh_token
+    live = {"Rao", "solo:Moved Out"}
+    for order in (["Rao", "solo:Moved Out"], ["solo:Moved Out", "Rao"]):
+        tokens, got = {"hh:Rao": "raolink", "hh:gid:3": "raolink"}, {}
+        for key in order:                                        # guest 3 left the Rao Household
+            got[key] = _hh_token(tokens, key, [1, 2] if key == "Rao" else [3], live)
+        assert got["Rao"] == "raolink" and got["solo:Moved Out"] != "raolink"
+        assert tokens["hh:gid:3"] == got["solo:Moved Out"]
+
+
+def test_highlights_only_decks_record_guest_ids(tmp_path):
+    _, tokens, decks = _hl_decks(tmp_path)
+    assert tokens["hh:gid:1"] == tokens["hh:gid:2"] == decks[0]["token"]
+
+
+# ---- final review 4: removing an Event highlight takes its image off the site ----
+def test_a_removed_highlight_loses_its_images(tmp_path):
+    from build_guests import retire_highlight_imgs
+    site, rec = tmp_path / "site", tmp_path / "published.json"
+    for sub in ("s", "l"):
+        for pid in ("SANGEET/a.jpg", "SANGEET/b.jpg", "WEDDING/c.jpg"):
+            p = site / "img" / sub / pid; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("x")
+    assert retire_highlight_imgs(site, {"SANGEET/a.jpg", "SANGEET/b.jpg"}, rec) == []      # first build: nothing known
+    assert retire_highlight_imgs(site, {"SANGEET/b.jpg"}, rec) == ["SANGEET/a.jpg"]
+    assert not (site / "img/s/SANGEET/a.jpg").exists() and not (site / "img/l/SANGEET/a.jpg").exists()
+    assert (site / "img/l/SANGEET/b.jpg").exists() and (site / "img/l/WEDDING/c.jpg").exists()   # never a highlight: untouched
+    assert json.loads(rec.read_text()) == ["SANGEET/b.jpg"]
+    assert retire_highlight_imgs(site, set(), rec) == ["SANGEET/b.jpg"]
+
+
+def test_retiring_ignores_ids_that_point_outside_the_image_tree(tmp_path):
+    from build_guests import retire_highlight_imgs
+    site, rec = tmp_path / "site", tmp_path / "published.json"
+    (site / "img" / "s").mkdir(parents=True); (site / "keep.txt").write_text("x")
+    rec.write_text(json.dumps(["../../keep.txt", "/etc/hosts"]))
+    retire_highlight_imgs(site, set(), rec)
+    assert (site / "keep.txt").exists()

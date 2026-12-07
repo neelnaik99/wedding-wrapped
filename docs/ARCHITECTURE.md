@@ -64,6 +64,7 @@ Current scale (2026-08): 4,206 photos across 9 galleries, 26,350 detected faces,
 | `labels_history.jsonl` | label_server (append per change) | `/api/undo`, `/api/history` | same as labels | no |
 | `naming_skips.json` | label_server `/api/naming_skip` (the `#/name` flow) | naming_queue.build_queue | **no** — cluster ids, guest ids | no |
 | `event_highlights.json` | label_server `/api/event_highlights` (the `#/event-highlights` picker) | build_guests, photo_rule | **no** — photo ids, event keys, notes | no |
+| `event_highlights_published.json` | build_guests.py | build_guests (`retire_highlight_imgs`) | **no** — photo ids published by the last build | no |
 | `households.json` | build_guests.py | make_emails | Household names, tokens, `mode` (`full` / `light` / `highlights`) | no |
 | `backups/labels-*.json` | label_server (startup snapshot, keeps 30) | manual restore | same as labels | no |
 | `crops/` | label_server `/crop/` endpoint (on demand) | admin UI face thumbs | face crops | no |

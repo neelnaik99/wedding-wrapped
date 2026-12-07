@@ -36,6 +36,10 @@ One-time setup: `npx wrangler login` (browser OAuth; wrangler comes via npx, no 
   filed under, and has its image in `cache/`. A bad entry stops the build before any Deck is
   written (`BUILD FAIL: Event highlights: …`).
 
+Removing an Event highlight in the picker takes its image off the site at the next **full**
+build (`retire_highlight_imgs`; a guest who is in the photo keeps it through their own Deck).
+An `--only` build leaves the image in place.
+
 It also prints **THIN DECKS** (guests with <10 picks) — fix those via the `/highlights`
 threshold page before shipping.
 

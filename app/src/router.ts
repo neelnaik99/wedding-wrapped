@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { decideLeave } from "@/lib/leave"
 
 export type View = "admin" | "name" | "highlights" | "people" | "groups" | "review" | "wrapped"
 
@@ -71,10 +72,26 @@ export function navigate(hash: string, replace = false) {
   if (replace) window.dispatchEvent(new HashChangeEvent("hashchange"))
 }
 
+let leaveGuard: (() => boolean) | null = null
+/** A view with unsaved work registers a guard (null to clear). It is asked before the route
+ *  changes to another view, and returning false keeps the person where they are. */
+export function setLeaveGuard(guard: (() => boolean) | null) {
+  leaveGuard = guard
+}
+
 export function useRoute(): [Route, (hash: string, replace?: boolean) => void] {
   const [route, setRoute] = useState<Route>(() => parseHash(location.hash))
   useEffect(() => {
-    const on = () => setRoute(parseHash(location.hash))
+    let last = location.hash
+    const on = () => {
+      const next = parseHash(location.hash)
+      if (decideLeave(parseHash(last).view, next.view, leaveGuard) === "stay") {
+        history.replaceState(null, "", last || "#/") // put the address back; the view never unmounted
+        return
+      }
+      last = location.hash
+      setRoute(next)
+    }
     window.addEventListener("hashchange", on)
     return () => window.removeEventListener("hashchange", on)
   }, [])

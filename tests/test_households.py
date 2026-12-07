@@ -158,3 +158,12 @@ def test_attending_households_lists_every_members_row_index():
     rows = [_row("Asha", "Rao", "Rao", haldi="Attending"), _row("Dev", "Shah", "Shah"),
             _row("Kiran", "Rao", "Rao")]
     assert attending_households(rows)["Rao"]["ids"] == [0, 2]
+
+
+def test_one_key_for_a_guest_list_row():
+    # final review 3: attending_households, envelope_names and make_emails share this
+    from household import attending_households, envelope_names, row_key
+    r = {"first name": "Asha ", "last name": "", "party": " ", "envelope name": "Asha R.", "wedding": "Attending"}
+    assert row_key(r) == "solo:Asha"
+    assert row_key({"first name": " Dev", "last name": "Shah ", "party": " Shah "}) == "Shah"
+    assert list(envelope_names([r])) == ["solo:Asha"] and list(attending_households([r])) == ["solo:Asha"]

@@ -3,6 +3,8 @@ import { api, type EventHighlightsState, type HighlightTile } from "@/api"
 import { useStore } from "@/store"
 import { dirty, filterTiles, move, noteOf, photosOf, setNote, toggle, type HDoc } from "@/lib/highlights"
 import { cn } from "@/lib/utils"
+import { UNSAVED_HIGHLIGHTS } from "@/lib/leave"
+import { setLeaveGuard } from "@/router"
 
 /**
  * `#/event-highlights` — the couple hand-picks photos per event. These photos are shown on
@@ -57,7 +59,11 @@ export default function EventHighlightsView() {
     if (!isDirty) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
     window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
+    setLeaveGuard(() => window.confirm(UNSAVED_HIGHLIGHTS))
+    return () => {
+      window.removeEventListener("beforeunload", warn)
+      setLeaveGuard(null)
+    }
   }, [isDirty])
 
   const change = useCallback((next: HDoc) => {

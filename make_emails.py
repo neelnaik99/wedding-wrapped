@@ -13,7 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
-from household import envelope_names, hh_key
+from household import envelope_names, hh_key, row_key
 from login_map import build_login_map, login_target
 
 D = Path(__file__).parent / "data"
@@ -57,7 +57,7 @@ def household_rows(manifest, rows, base, subject, decks=None):
     # who shares a hub, so the email's recipient list and the hub's member list cannot drift.
     hh_emails, hh_phones, hh_names = defaultdict(set), defaultdict(set), envelope_names(rows)
     for r in rows:
-        k = hh_key(r.get("party", ""), f'{r["first name"]} {r["last name"]}')
+        k = row_key(r)
         if r.get("email", "").strip(): hh_emails[k].add(r["email"].strip())
         if r.get("phone number", "").strip(): hh_phones[k].add(r["phone number"].strip())
 
@@ -142,17 +142,19 @@ def main():
     hf = D / "households.json"
     decks = json.loads(hf.read_text()) if hf.exists() else []
     emails, no_email = household_rows(manifest, rows, base, a.subject, decks=decks)
+    # Login's email -> Link lookup, bundled into the Pages Function (never served; it is PII).
+    ev = D / "everyone_hub.json"
+    extra = ({a.everyone_email: {"url": abs_url(base, json.loads(ev.read_text())["url"]), "greeting": "Everyone"}}
+             if a.everyone_email and ev.exists() else {})
+    # built before anything is written: a shared address raises here, and the send list on disk
+    # must never be newer than the Login map it was checked against
+    login = build_login_map(emails, extra=extra)
     with open(D / "emails.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(emails[0].keys())); w.writeheader(); w.writerows(emails)
     (D / "emails.json").write_text(json.dumps(emails, indent=1, ensure_ascii=False))
     if no_email:
         with open(D / "no_email_households.csv", "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=list(no_email[0].keys())); w.writeheader(); w.writerows(no_email)
-    # Login's email -> Link lookup, bundled into the Pages Function (never served; it is PII).
-    ev = D / "everyone_hub.json"
-    extra = ({a.everyone_email: {"url": abs_url(base, json.loads(ev.read_text())["url"]), "greeting": "Everyone"}}
-             if a.everyone_email and ev.exists() else {})
-    login = build_login_map(emails, extra=extra)
     lm = Path(__file__).parent / "functions" / "_lib" / "login-map.json"
     lm.parent.mkdir(parents=True, exist_ok=True)
     lm.write_text(json.dumps(login, indent=1, ensure_ascii=False))

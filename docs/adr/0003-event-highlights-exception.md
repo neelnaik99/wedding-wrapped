@@ -22,5 +22,5 @@ is the review gate. Nothing is selected automatically.
 - `photo_rule.allowed()` takes the set. `photo_rule.check()` reads the picks file from disk on every deploy, so any other photo that breaks the rule still fails the deploy, and a photo removed from the file fails the deploy until the site is rebuilt.
 - A member's own sections (highlights, wall, map, All photos) never use the exception: `strip_wrapped` and `household_pool` are unchanged.
 - A Household with no named member gets a Deck made of the cover and Event highlights (`mode: "highlights"`).
-- A guest who wants a photo of themselves taken down: remove it in the picker, rebuild, redeploy. It leaves every Deck at once.
+- A guest who wants a photo of themselves taken down: remove it in the picker, run a full build (not `--only`), redeploy. It leaves every Deck at once, and the build deletes its image from the site unless a Household member is in it (`build_guests.retire_highlight_imgs`).
 - Event highlights are not part of "Download all".
