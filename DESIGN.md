@@ -246,7 +246,7 @@ same extractor run per guest produces `{colors.guest-accent}` / `{colors.guest-s
 Two consequences define the system:
 
 1. **One deck flow, no per-event sections.** Every Wrapped is a single story:
-   cover → the number → photos with people → your highlights → you & the couple →
+   cover → your people (the mind map) → the number → your highlights → you & the couple →
    Event highlights → everything else. The deck is never broken down by event; event palettes exist
    only as color *sources* (block tokens for explorer/admin surfaces, derived accents
    for guests), and events appear in guest copy only as names in captions.
@@ -263,15 +263,17 @@ Two consequences define the system:
   Color only ever arrives via a block or a derived accent.
 - **The universal deck spine.** Every Wrapped, every tier, in this exact order:
   1. **Cover** — the guest's name, the wedding name, the dates, their best photo.
-  2. **The number** — how many photos, across how many events. Nothing else — no
+  2. **Your people** — leads with the "most photographed with" stat (top tie by shared
+     photos, the couple excluded — "You & the couple" is already theirs), then the mind
+     map inline: the guest in the middle of the people they were photographed with, and a
+     two-row preview of the photos behind the current combination. A guest with fewer
+     than 2 ties gets the stat and face chips instead (connection gate, below).
+  3. **The number** — how many photos, across how many events. Nothing else — no
      "distinct moments" or dedup talk; that's pipeline noise, not a takeaway.
-  3. **Photos with people** — leads with the "most photographed with" stat (top tie by
-     shared photos, the couple excluded — beat 5 is already theirs), then the remaining
-     partners as chips, plus one CTA into the combination finder ("Find your photos with
-     anyone →") which opens the mind map inside the deck.
   4. **Your highlights.**
   5. **You & the couple.**
-  6. **Everything else** — every remaining good photo, selectable.
+  6. **Event highlights** — the couple's hand-picked photos per event, the same on every Deck.
+  7. **Everything else** — every remaining good photo, selectable.
   Rich tiers extend each beat; the postcard is the same spine at minimum size.
 - **No clock on guest surfaces.** Events are named, never timed — "Sangeet", not
   "Sangeet · 7:41 PM", and never "your best hour was 7 PM". Time-of-day is admin-only
@@ -397,9 +399,13 @@ clustered by community (communities ordered by size, members within ordered by p
 count, bride/groom pinned). It answers "who was photographed with whom across the whole
 wedding" and exists for setup and exploration — it is never shown to guests.
 
-**Guest ego graph (`constellation-node-you`, `constellation-node-member`).** Reached from the
-deck's "Your people" beat via its one CTA, and rendered in-deck at `#/map` — never a separate
-page, never a second link:
+**Guest ego graph (`constellation-node-you`, `constellation-node-member`).** Rendered inline as
+the deck's second beat ("Your people"), directly after the cover, with a two-row preview of the
+photos behind the current combination. "See all N →" opens the same map full screen at `#/map`
+with the same faces selected — never a separate page, never a second link. Every guest with
+2+ ties has a **personal map** (themselves, plus up to 12 named people they share 2+ photos
+with; `personal_map.py`); admin-made group maps follow it behind a pill row. The centre node
+reads "You", or the member's first name when several Household members are selected:
 - Featured person at the **center**, `constellation-node-you` size,
   `{colors.guest-accent}` ring, page titled with their name.
 - Members **radiate from the center**, placed clockwise from 12 o'clock in sort order
@@ -461,7 +467,7 @@ The link itself is tiered. Distribution over 154 guests: 7 have 500+ photos, 24 
 |---|---|---|---|---|
 | Inner circle | 150+ | Full Wrapped | count leads | two rings + explorer |
 | Group guest | 50–149 | Full Wrapped | count leads | one ring, linked to photos |
-| Cameo | 15–49 | **Postcard page** | best photo leads; count is a caption | "you & the couple" strip; 4+ ties upgrades it |
+| Cameo | 15–49 | **Postcard page** | best photo leads; count is a caption | "you & the couple" strip; 2+ ties upgrades it |
 | Glimpse | under 15 | **No own link** | — | — |
 
 - **The send rule:** a link goes out only when the page behind it feels generous.
@@ -478,8 +484,11 @@ The link itself is tiered. Distribution over 154 guests: 7 have 500+ photos, 24 
   to 20 photos in the order the couple set. The section is the same on every Deck, so it uses
   block colours and never `{colors.guest-accent}`.
 - **Graph features gate on connections, not photo count — and the connection gate
-  overrides the tier table**: combination finder at 4+ real ties (even for a cameo);
-  2–3 ties → face row; 1 tie → pair card with the couple; 0 → no graph section.
+  overrides the tier table**: the inline map at 2+ ties (even for a cameo); 1 tie → the
+  "most photographed with" card plus face chips; 0 → chips if there are co-stars, otherwise
+  no section. A tie is a named person who is not one of the couple and shares 2+ photos
+  with the guest. The couple appear on the map as nodes but never count toward the gate,
+  so nobody gets a three-node map of themselves and the couple. (Was 4+ ties until 2026-12.)
 - **Tiers are deterministic but overridable.** A per-guest `tier_override` in data
   (same veto pattern as colors) protects close family near a boundary from being
   demoted by a photo count. Before sending, an admin **pre-send review queue** lists
@@ -537,7 +546,7 @@ Every screen has exactly one takeaway; every element either serves it or leaves:
 - Wedding graph — *"These are your people."*
 - Photos together — *"Any combination, instantly."*
 - Everything else — *"Take the ones you love."*
-- Photos with people — *"These are your people — go find any combination."*
+- Your people — *"These are your people — go find any combination."*
 - Postcard — *"We're glad you were there."* Warmth leads; never stats-first on small data.
 - Share card — *"Show someone."*
 - Admin naming — *"Keep going — N left."* The admin metric is minutes spent, so admin

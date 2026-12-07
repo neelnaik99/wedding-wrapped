@@ -4,6 +4,8 @@ import FaceImg, { initialOf } from "./FaceImg"
 import { track } from "./beacon"
 import type { GroupMap as GroupMapData, MapPhoto } from "@/types"
 import type { OpenFn } from "./Selection"
+import { cleanCombo, comboHits, pickMap, previewClass, PREVIEW_MAX, type MapEntry } from "@/lib/people"
+import { cn } from "@/lib/utils"
 
 /** Below this the ring wraps onto an upper-270° arc so 3/9 o'clock labels stay on-canvas. */
 const NARROW = 560
@@ -17,9 +19,9 @@ const HALDI = "#f2c14e"
 type Pos = Record<number, [number, number]>
 
 /**
- * Beat 3's mind map (`#/map`) — the guest's ego graph plus the combination photo finder,
- * one surface. Formerly a standalone page at `/x<token>/`; folding it in-deck makes the
- * wrapped link the only URL a guest ever receives.
+ * The mind map — the guest's ego graph plus the combination photo finder, one surface. It
+ * renders twice from this one body: inline as the Deck's second beat ("Your people", with a
+ * two-row photo preview) and full screen at `#/map` (every photo).
  *
  * The viewer is always the centre node. Tapping a member toggles them into the combination
  * and the grid below filters live to photos containing the viewer + everyone selected —
@@ -30,14 +32,27 @@ type Pos = Record<number, [number, number]>
  * Privacy: `map.photos` is guaranteed viewer-inclusive at build time. There is no filtering
  * to do here and nothing to leak — pairings without the viewer never reach the client.
  */
-export default function GroupMap({
+export function MapBody({
   map,
   onOpen,
+  inline = false,
+  initialCombo,
+  meLabel = "You",
+  seeAllHref,
 }: {
   map: GroupMapData
   onOpen: OpenFn
+  /** the Deck's second beat: no back link, a two-row photo preview and a "See all" link */
+  inline?: boolean
+  /** people already in the combination (from `#/map?with=…`) */
+  initialCombo?: number[]
+  /** what the centre node is called — a first name when several Household members are selected */
+  meLabel?: string
+  /** inline only: where "See all" goes for the current combination */
+  seeAllHref?: (combo: number[]) => string
 }) {
-  const [sel, setSel] = useState<number[]>([])
+  const [sel, setSel] = useState<number[]>(() => cleanCombo(map, initialCombo ?? []))
+  const you = meLabel === "You"
   const [width, setWidth] = useState(0)
   const boxRef = useRef<HTMLDivElement>(null)
 
@@ -116,7 +131,7 @@ export default function GroupMap({
   // The current combination: photos containing the viewer AND everyone selected, plus the
   // per-member co-occurrence counts within that result (the numbers under each face).
   const { hits, counts } = useMemo(() => {
-    const h = map.photos.filter((p) => sel.every((c) => p.mem.includes(c)))
+    const h = comboHits(map.photos, sel)
     const n: Record<number, number> = {}
     for (const p of h) for (const c of p.mem) n[c] = (n[c] ?? 0) + 1
     return { hits: h, counts: n }
@@ -135,9 +150,9 @@ export default function GroupMap({
     (p: MapPhoto) =>
       p.mem
         .filter((c) => by[c])
-        .map((c) => (c === map.me ? "You" : by[c].first))
+        .map((c) => (c === map.me ? meLabel : by[c].first))
         .join(", "),
-    [by, map.me]
+    [by, map.me, meLabel]
   )
 
   // A member is on the map when they're you, selected, or still reachable from the current
@@ -148,19 +163,26 @@ export default function GroupMap({
   )
   const active = useMemo(() => new Set([map.me, ...sel]), [map.me, sel])
 
+  const shown = inline ? hits.slice(0, PREVIEW_MAX) : hits
+  const them = you ? "you" : meLabel
+
   return (
-    <Card free top>
+    <>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p className="eyebrow">{map.name}</p>
+        {!inline && <p className="eyebrow">{map.name}</p>}
         <p className="text-[13px] text-muted">
-          every photo here includes you — tap faces to build a combination
+          {inline
+            ? `the best photos of ${them} with each person — tap faces to build a combination`
+            : `every photo here includes ${them} — tap faces to build a combination`}
         </p>
-        <a
-          href="#people"
-          className="ml-auto text-[13px] text-muted underline underline-offset-2 hover:text-ink"
-        >
-          ← your Wrapped
-        </a>
+        {!inline && (
+          <a
+            href="#people"
+            className="ml-auto text-[13px] text-muted underline underline-offset-2 hover:text-ink"
+          >
+            ← your Wrapped
+          </a>
+        )}
       </div>
 
       <div ref={boxRef} className="mt-4">
@@ -168,7 +190,8 @@ export default function GroupMap({
         viewBox={`0 0 ${W} ${H}`}
         role="group"
         aria-label={`${map.name} — tap or press Enter on a face to filter photos`}
-        className="block h-auto w-full touch-manipulation"
+        // inline, the map shares the screen with its photos: never taller than most of the viewport
+        className={cn("block h-auto w-full touch-manipulation", inline && "mx-auto max-h-[72vh]")}
       >
         {map.edges.map(([a, b, , sw]) => {
           const pa = pos[a]
@@ -209,7 +232,7 @@ export default function GroupMap({
               tabIndex={isMe ? undefined : 0}
               aria-pressed={isMe ? undefined : picked}
               aria-label={
-                isMe ? undefined : `${m.first} — ${n} photos with you — toggle into combination`
+                isMe ? undefined : `${m.first} — ${n} photos with ${them} — toggle into combination`
               }
               onClick={isMe ? undefined : () => toggle(m.cid)}
               onKeyDown={
@@ -270,12 +293,12 @@ export default function GroupMap({
                 stroke="#221b18"
                 strokeWidth={3}
               >
-                {isMe ? "You" : m.first}
+                {isMe ? meLabel : m.first}
               </text>
               {!isMe && n > 0 && (
                 <text x={x} y={y + r + 29} textAnchor="middle" fontSize={11} fill="#b3a08f">
                   {n}
-                  {sel.length ? " together" : " with you"}
+                  {sel.length ? " together" : you ? " with you" : " photos"}
                 </text>
               )}
             </g>
@@ -287,7 +310,7 @@ export default function GroupMap({
       <div className="mt-2 flex min-h-[44px] flex-wrap items-center gap-2">
         <span className="flex items-center gap-1.5 rounded-full border border-[#9c8568] bg-card py-1 pl-1 pr-2.5 text-[13px]">
           <FaceImg src={me?.face} name={me?.first ?? ""} className="h-7 w-7 rounded-full object-cover text-[12px]" />
-          <b>You</b>
+          <b>{meLabel}</b>
         </span>
         {sel.map((c) => (
           <span
@@ -319,14 +342,14 @@ export default function GroupMap({
 
       <p aria-live="polite" className="my-2 text-[13px] text-muted">
         {sel.length
-          ? `${hits.length} photo${hits.length === 1 ? "" : "s"} of you with ${sel
+          ? `${hits.length} photo${hits.length === 1 ? "" : "s"} of ${them} with ${sel
               .map((c) => by[c]?.first)
               .join(" + ")}`
-          : `all ${hits.length} photos of you with this group (including a few of just you)`}
+          : `all ${hits.length} photos of ${them} with these people (including a few of just ${them})`}
       </p>
 
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
-        {hits.map((p) => {
+        {shown.map((p, i) => {
           const cap = captionOf(p)
           const src = p.l || p.s
           return (
@@ -342,7 +365,11 @@ export default function GroupMap({
                   onOpen(src, lightboxList)
                 }
               }}
-              className="group relative m-0 aspect-square cursor-zoom-in overflow-hidden rounded-lg bg-tile focus:outline-none focus-visible:ring-2 focus-visible:ring-haldi"
+              className={cn(
+                "group relative m-0 aspect-square cursor-zoom-in overflow-hidden rounded-lg bg-tile focus:outline-none focus-visible:ring-2 focus-visible:ring-haldi",
+                // inline: two rows at every width; a hidden lazy image is never requested
+                inline && previewClass(i)
+              )}
             >
               <img src={p.s} alt="" loading="lazy" className="h-full w-full object-cover" />
               <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2 pb-1.5 pt-3.5 text-[11px] text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
@@ -352,11 +379,83 @@ export default function GroupMap({
           )
         })}
       </div>
-    </Card>
+
+      {inline && seeAllHref && hits.length > 4 && (
+        <p className="mt-4">
+          <a
+            href={seeAllHref(sel)}
+            className="inline-flex min-h-[44px] items-center rounded-full border border-[#9c8568] px-5 text-[14px] font-semibold text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-haldi"
+          >
+            See all {hits.length} →
+          </a>
+        </p>
+      )}
+    </>
   )
 }
 
-/** Pick the map the guest reaches from beat 3 — the first group that has one. */
-export function firstMap(groups: { map?: GroupMapData | null }[] | undefined): GroupMapData | null {
-  return groups?.find((g) => g.map)?.map ?? null
+/** The pill row that switches between a guest's maps. Renders nothing for a single map. */
+export function MapPills({
+  maps,
+  current,
+  onPick,
+}: {
+  maps: MapEntry[]
+  current: string
+  onPick: (id: string) => void
+}) {
+  if (maps.length < 2) return null
+  return (
+    <div role="group" aria-label="Which map" className="mb-4 flex flex-wrap gap-2">
+      {maps.map((m) => {
+        const on = m.id === current
+        return (
+          <button
+            key={m.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onPick(m.id)}
+            className={cn(
+              "min-h-[36px] rounded-full border px-4 text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-haldi",
+              on ? "border-haldi bg-card font-semibold text-ink" : "border-[#9c8568] text-muted hover:text-ink"
+            )}
+          >
+            {m.name}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** The full-screen map at `#/map`: every photo of the current combination. */
+export default function GroupMap({
+  maps,
+  initialId,
+  initialCombo,
+  onOpen,
+  meLabelOf,
+}: {
+  maps: MapEntry[]
+  initialId: string | null
+  initialCombo: number[]
+  onOpen: OpenFn
+  meLabelOf: (me: number) => string
+}) {
+  const first = pickMap(maps, initialId)
+  const [id, setId] = useState(first?.id ?? "")
+  const cur = pickMap(maps, id)
+  if (!cur) return null
+  return (
+    <Card free top>
+      <MapPills maps={maps} current={cur.id} onPick={setId} />
+      <MapBody
+        key={cur.id}
+        map={cur.map}
+        onOpen={onOpen}
+        initialCombo={cur.id === first?.id ? initialCombo : []}
+        meLabel={meLabelOf(cur.map.me)}
+      />
+    </Card>
+  )
 }

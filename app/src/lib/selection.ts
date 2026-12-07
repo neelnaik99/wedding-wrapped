@@ -172,11 +172,15 @@ export function readHash(hash: string): { route: string; sel: number[] | null } 
   return { route, sel: sel.length ? sel : null }
 }
 
-/** The hash with `sel` written into its query, keeping the route: ("#/all", [1,2]) → "#/all?sel=1,2". */
+/** The hash with `sel` written into its query, keeping the route and any other query keys:
+ *  ("#/all", [1,2]) → "#/all?sel=1,2". */
 export function writeHash(hash: string, selected: number[]): string {
   const { route } = readHash(hash)
   const base = route === "" || route === "#" ? "#" : route
-  return `${base}?sel=${selected.join(",")}`
+  // everything else in the query (the map's `g` and `with`) stays as it is
+  const q = hash.indexOf("?")
+  const rest = q < 0 ? [] : hash.slice(q + 1).split("&").filter((kv) => kv && !kv.startsWith("sel="))
+  return `${base}?${[...rest, `sel=${selected.join(",")}`].join("&")}`
 }
 
 /** A `sel` from the URL, cleaned against the Household: unknown cids dropped, dupes removed;

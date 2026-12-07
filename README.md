@@ -142,6 +142,7 @@ cd .. && ./deploy_bundle.sh                                              # refre
 | `relationship_graph.py` | Who-with-whom graph; `build()` reused by the server |
 | `curation.py` | Shared highlight-picking logic (server + builders) |
 | `naming_queue.py` | Ranks who to name next for the `#/name` flow (fragments, missing guests, unknown people) |
+| `personal_map.py` | Who is on a guest's personal mind map, the tie gate, and which photos feed it |
 | `event_highlights.py` | Reads, validates and saves the Event highlights; ranks candidates for the picker |
 | `label_server.py` | Admin server on :8792 — all APIs + serves the SPA |
 | `app/` | React SPA source (admin views + guest deck); builds to `app/bundle.html` |

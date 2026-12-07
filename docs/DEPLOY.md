@@ -40,6 +40,10 @@ Removing an Event highlight in the picker takes its image off the site at the ne
 build (`retire_highlight_imgs`; a guest who is in the photo keeps it through their own Deck).
 An `--only` build leaves the image in place.
 
+The build prints how many guests got a personal map and how many cameo guests were upgraded
+to the full Deck because they carry one. Expect more upgrades than before 2026-12: the map
+now needs 2 ties, not 4.
+
 It also prints **THIN DECKS** (guests with <10 picks) — fix those via the `/highlights`
 threshold page before shipping.
 

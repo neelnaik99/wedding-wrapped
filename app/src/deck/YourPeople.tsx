@@ -1,7 +1,10 @@
 import Card from "./Card"
 import FaceImg from "./FaceImg"
 import { useDeckExtras } from "./DeckContext"
-import { firstMap } from "./GroupMap"
+import { MapBody, MapPills } from "./GroupMap"
+import type { OpenFn } from "./Selection"
+import { mapHref, mapsOf, pickMap } from "@/lib/people"
+import { useState } from "react"
 import { cn } from "@/lib/utils"
 import type { CoStar, Wrapped } from "@/types"
 
@@ -9,24 +12,33 @@ const fmt = (n: number) => n.toLocaleString("en-US")
 const MAX_CHIPS = 8
 
 /**
- * Beat 3 — "Photos with people". Leads with the guest's most-photographed-with person as a
- * stat, then the remaining ties as face chips, then one CTA into their mind map. Gates on
- * having partners or groups; degrades to a chips-only row when no map exists (DESIGN
- * connection gating).
+ * Beat 2 — "Your people". Leads with the guest's most-photographed-with person as a stat,
+ * then their mind map inline: themselves in the middle of the people they were photographed
+ * with, and a two-row preview of the photos behind the current combination. A guest with
+ * fewer than two ties has no map (the build decides) and gets the stat plus face chips
+ * instead; with no co-stars at all the section is absent (DESIGN connection gating).
  */
 export default function YourPeople({
   data,
   accent,
-  accentInk,
+  onOpen,
+  meLabelOf,
+  sel,
 }: {
   data: Wrapped
   accent: string
-  accentInk: string
+  onOpen: OpenFn
+  /** what a map's centre node is called (a first name when several members are selected) */
+  meLabelOf: (me: number) => string
+  /** the Household Selection to carry into the full-screen map's address (null on a personal deck) */
+  sel: number[] | null
 }) {
   const costars = data.costars ?? []
   const groups = (data.groups ?? []).filter((g) => (g.members?.length ?? 0) > 0)
-  const hasMap = !!firstMap(data.groups)
-  if (costars.length === 0 && groups.length === 0) return null
+  const maps = mapsOf(data.groups)
+  const [mapId, setMapId] = useState<string | null>(null)
+  const cur = pickMap(maps, mapId)
+  if (costars.length === 0 && groups.length === 0 && !cur) return null
 
   // The headline stat is the top *guest* tie. costars is already sorted by shared-photo count
   // desc at build time, but it includes the couple — and the couple are in nearly everyone's
@@ -35,15 +47,30 @@ export default function YourPeople({
   const top = costars.find((c) => c.labeled && !c.couple) ?? null
   const rest = costars.filter((c) => c !== top)
 
-  const shown = rest.slice(0, MAX_CHIPS)
-  const more = rest.length - shown.length
+  // The map is the list: with a map on screen the chips would repeat it.
+  const shown = cur ? [] : rest.slice(0, MAX_CHIPS)
+  const more = cur ? 0 : rest.length - shown.length
 
   return (
-    <Card top id="people">
-      <p className="eyebrow mb-2">Photos with people</p>
+    <Card top free={!!cur} id="people">
+      <p className="eyebrow mb-2">Your people</p>
       <h2 className="h-serif title">Who you were photographed with</h2>
 
       {top && <TopTie c={top} accent={accent} />}
+
+      {cur && (
+        <div className="mt-7">
+          <MapPills maps={maps} current={cur.id} onPick={setMapId} />
+          <MapBody
+            key={cur.id}
+            map={cur.map}
+            onOpen={onOpen}
+            inline
+            meLabel={meLabelOf(cur.map.me)}
+            seeAllHref={(combo) => mapHref(cur.id, combo, sel)}
+          />
+        </div>
+      )}
 
       {shown.length > 0 && (
         <ul className="mt-6 flex flex-wrap gap-2">
@@ -56,18 +83,6 @@ export default function YourPeople({
             </li>
           )}
         </ul>
-      )}
-
-      {hasMap && (
-        <div className="mt-7">
-          <a
-            href="#/map"
-            className="inline-flex min-h-[44px] items-center rounded-full px-6 text-[15px] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.35)] focus:outline-none focus-visible:ring-2 focus-visible:ring-haldi"
-            style={{ background: accent, color: accentInk }}
-          >
-            Find your photos with anyone →
-          </a>
-        </div>
       )}
     </Card>
   )

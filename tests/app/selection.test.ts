@@ -191,3 +191,31 @@ test("gallery order spans days: Friday shots before Saturday morning, members in
   assert.deepEqual(viewFor(h, [1]).gallery[0].shots.map((s) => s.url), ["a-fri", "a-sat"])
   assert.deepEqual(viewFor(h, [1, 2]).gallery[0].shots.map((s) => s.url), ["b-fri", "a-fri", "a-sat", "b-sat"])
 })
+
+// ---- the personal map (id "personal") on a Household Deck ----
+const personal = (m: any) => ({ id: "personal", name: "Your people", members: [], map: m })
+
+test("two members' personal maps become one group, first, from the bigger selected member", () => {
+  const h = household({
+    a: { groups: [personal(gmap("ann", [1])), { id: "g1", name: "G", members: [], map: gmap("g-ann", [1]) }] },
+    b: { groups: [personal(gmap("bob", [2]))] },
+  })
+  const v = viewFor(h, [1, 2])
+  assert.deepEqual(v.groups!.map((g) => g.id), ["personal", "g1"])
+  assert.equal(v.groups![0].map!.name, "ann")
+  assert.equal(viewFor(h, [2]).groups![0].map!.name, "bob")
+})
+
+test("a Selection without the only member who has a map shows no map and none of their photos", () => {
+  const h = household({ b: { groups: [personal(gmap("bob", [2]))] } })
+  assert.deepEqual(viewFor(h, [1]).groups, [])
+  const both = viewFor(h, [1, 2]).groups!
+  assert.equal(both[0].map!.me, 2)
+  assert.deepEqual(both[0].map!.photos.map((p) => p.who), [[2]])
+})
+
+test("writing the Selection into the hash keeps the map and combination already there", () => {
+  assert.equal(writeHash("#/map?g=personal&with=3,4", [1, 2]), "#/map?g=personal&with=3,4&sel=1,2")
+  assert.equal(writeHash("#/map?g=personal&sel=9&with=3", [1]), "#/map?g=personal&with=3&sel=1")
+  assert.equal(writeHash("#/all?sel=5", [1, 2]), "#/all?sel=1,2")
+})

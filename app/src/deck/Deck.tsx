@@ -11,7 +11,8 @@ import YourPeople from "./YourPeople"
 import FeaturedGrid from "./FeaturedGrid"
 import PhotoWall from "./PhotoWall"
 import AllPhotos from "./AllPhotos"
-import GroupMap, { firstMap } from "./GroupMap"
+import GroupMap from "./GroupMap"
+import { centreLabel, mapsOf, readMapHash } from "@/lib/people"
 import DownloadBar from "./DownloadBar"
 import Lightbox, { type LightboxState } from "./Lightbox"
 import { DeckExtrasProvider, type DeckExtras } from "./DeckContext"
@@ -219,7 +220,7 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
     }
   }, [src, rewrite])
 
-  // A `#people` deep link lands on beat 3 once the deck has actually rendered it.
+  // A `#people` deep link lands on the Your people beat once the deck has actually rendered it.
   useEffect(() => {
     if (state.status === "ready") restorePeopleScroll()
   }, [state])
@@ -386,6 +387,11 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
     return () => window.removeEventListener("keydown", onKey)
   }, [state.status])
 
+  // The centre of a map is "You", or a first name when several Household members are selected.
+  const meLabelOf = useCallback(
+    (me: number) => centreLabel(members, household && members.length > 1 ? selected : [], me),
+    [members, household, selected]
+  )
   // A light or highlights-only Household has no map and no All photos: those routes fall back to the deck.
   const effView: View = light || highlightsOnly ? "deck" : view
   const picker =
@@ -433,9 +439,16 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
             {effView === "map" ? (
               <main className="deck">
                 {(() => {
-                  const map = firstMap(data.groups)
-                  return map ? (
-                    <GroupMap map={map} onOpen={openLightbox} />
+                  const maps = mapsOf(data.groups)
+                  const want = readMapHash(location.hash)
+                  return maps.length ? (
+                    <GroupMap
+                      maps={maps}
+                      initialId={want.g}
+                      initialCombo={want.combo}
+                      onOpen={openLightbox}
+                      meLabelOf={meLabelOf}
+                    />
                   ) : (
                     // Reachable only by typing #/map on a deck with no map — never by a CTA.
                     <Centered>
@@ -515,10 +528,16 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
                 {picker}
                 {/* 1 · Cover */}
                 <Cover data={data} />
-                {/* 2 · The Number (easter-egg button) */}
+                {/* 2 · Your people — the mind map inline (or the stat + chips fallback) */}
+                <YourPeople
+                  data={data}
+                  accent={derived.accent}
+                  onOpen={openLightbox}
+                  meLabelOf={meLabelOf}
+                  sel={household && members.length > 1 ? selected : null}
+                />
+                {/* 3 · The Number (easter-egg button) */}
                 <TheNumber data={data} accent={derived.accent} />
-                {/* 3 · Photos with people */}
-                <YourPeople data={data} accent={derived.accent} accentInk={derived.accentInk} />
                 {/* 4 · Your highlights */}
                 <FeaturedGrid
                   eyebrow="Your highlights"
