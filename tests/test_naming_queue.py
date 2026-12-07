@@ -54,3 +54,56 @@ def test_two_clusters_of_one_person_do_not_compete():
 def test_no_fragment_below_similarity_floor_or_when_skipped():
     cent = {1: _unit(1, 0, 0), 20: _unit(0.4, 1, 0), 21: _unit(1, 0.1, 0)}
     assert nq.find_fragments(cent, {1: "g:10"}, skip={21}) == {}
+
+
+def _pp(rows):  # (cid, photo, role, blink)
+    return pd.DataFrame([dict(cluster_id=c, photo_id=p, role=r, blink=b) for c, p, r, b in rows])
+
+def test_photos_unlocked_ignores_background_and_blinks():
+    pp = _pp([(20, "a", "focus", 0), (20, "a", "focus", 0), (20, "b", "background", 0),
+              (20, "c", "group", 1), (20, "d", "group", 0), (21, "a", "background", 0)])
+    assert nq.photos_unlocked(pp) == {20: 2}
+
+def _ff(rows):  # (cid, photo, gallery)
+    return pd.DataFrame([dict(cluster_id=c, photo_id=p, gallery=g) for c, p, g in rows])
+
+FF = _ff([(20, "p1", "HALDI"), (20, "p2", "HALDI"), (20, "p3", "SANGEET"),
+          (1, "p1", "HALDI"), (2, "p1", "HALDI"), (2, "p2", "HALDI"),   # 1 and 2 are both g:10
+          (7, "p3", "SANGEET"), (5, "p1", "HALDI"), (30, "p2", "HALDI")])
+KEYS = {1: "g:10", 2: "g:10", 7: "g:11"}
+NAMES = {"g:10": "Asha Rao", "g:11": "Dev Shah"}
+
+def test_costars_sum_a_persons_clusters_by_distinct_photo_and_skip_unnamed():
+    out = nq.costars(FF, 20, KEYS, NAMES)
+    assert [(c["person"], c["n"]) for c in out] == [("g:10", 2), ("g:11", 1)]
+    assert out[0]["name"] == "Asha Rao" and out[0]["cid"] in (1, 2)
+
+def test_events_of_counts_distinct_photos_per_gallery():
+    assert nq.events_of(FF, 20) == {"HALDI": 2, "SANGEET": 1}
+
+GUESTS = [
+    dict(id=10, name="Asha Rao", party="Rao", events={"HALDI": True}),
+    dict(id=12, name="Kiran Rao", party="Rao", events={"HALDI": True}),      # missing, mate named
+    dict(id=13, name="Old Rao", party="Rao", events={"HALDI": False}),       # not attending
+    dict(id=11, name="Dev Shah", party="", events={"HALDI": True}),          # named, solo
+    dict(id=14, name="Solo One", party="", events={"HALDI": True}),          # solo, no named mate
+    dict(id=15, name="Solo Two", party="  ", events={"HALDI": True}),
+]
+GLABELS = {"1": {"status": "labeled", "name": "Asha Rao", "guest_id": 10},
+           "2": {"status": "labeled", "name": "Asha Rao", "guest_id": 10},
+           "7": {"status": "labeled", "name": "Dev Shah", "guest_id": 11}}
+
+def test_missing_guests_need_attendance_and_a_named_household_member():
+    out = nq.missing_guests(GUESTS, GLABELS)
+    assert [m["guest_id"] for m in out] == [12]
+    assert out[0]["household"] == "Rao" and sorted(out[0]["named_cids"]) == [1, 2]
+
+def test_guests_without_a_party_are_separate_households():
+    assert nq.household_key(GUESTS[4]) != nq.household_key(GUESTS[5])
+
+def test_clusters_near_ranks_open_clusters_by_shared_photos():
+    assert nq.clusters_near(FF, [1, 2], {20, 30, 5}) == [{"cid": 20, "n": 2}, {"cid": 5, "n": 1}, {"cid": 30, "n": 1}]
+
+def test_boost_lists_unassigned_household_members_of_costars():
+    cs = nq.costars(FF, 20, KEYS, NAMES)
+    assert nq.boost_guest_ids(cs, GUESTS, GLABELS) == [12, 13]
