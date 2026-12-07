@@ -1,0 +1,151 @@
+{
+ "title": "The Rivera Family",
+ "couple": [
+  15,
+  50
+ ],
+ "members": [],
+ "summary": {},
+ "face_src": {},
+ "mode": "highlights",
+ "highlights": [
+  {
+   "key": "HALDI",
+   "title": "Haldi",
+   "note": "Yellow on everyone by noon",
+   "photos": [
+    {
+     "s": "../../img/s/HALDI/NP-250.jpg",
+     "l": "../../img/l/HALDI/NP-250.jpg"
+    },
+    {
+     "s": "../../img/s/HALDI/NP-279.jpg",
+     "l": "../../img/l/HALDI/NP-279.jpg"
+    },
+    {
+     "s": "../../img/s/HALDI/NP-361.jpg",
+     "l": "../../img/l/HALDI/NP-361.jpg"
+    },
+    {
+     "s": "../../img/s/HALDI/NP-362.jpg",
+     "l": "../../img/l/HALDI/NP-362.jpg"
+    },
+    {
+     "s": "../../img/s/HALDI/NP-371.jpg",
+     "l": "../../img/l/HALDI/NP-371.jpg"
+    },
+    {
+     "s": "../../img/s/HALDI/NP-374.jpg",
+     "l": "../../img/l/HALDI/NP-374.jpg"
+    }
+   ]
+  },
+  {
+   "key": "SANGEET",
+   "title": "Sangeet",
+   "note": "The loudest night of the weekend",
+   "photos": [
+    {
+     "s": "../../img/s/SANGEET/NP-164.jpg",
+     "l": "../../img/l/SANGEET/NP-164.jpg"
+    },
+    {
+     "s": "../../img/s/SANGEET/NP-165.jpg",
+     "l": "../../img/l/SANGEET/NP-165.jpg"
+    },
+    {
+     "s": "../../img/s/SANGEET/NP-296.jpg",
+     "l": "../../img/l/SANGEET/NP-296.jpg"
+    },
+    {
+     "s": "../../img/s/SANGEET/NP-532.jpg",
+     "l": "../../img/l/SANGEET/NP-532.jpg"
+    },
+    {
+     "s": "../../img/s/SANGEET/NP-537.jpg",
+     "l": "../../img/l/SANGEET/NP-537.jpg"
+    },
+    {
+     "s": "../../img/s/SANGEET/NP-547.jpg",
+     "l": "../../img/l/SANGEET/NP-547.jpg"
+    },
+    {
+     "s": "../../img/s/SANGEET/NP-549.jpg",
+     "l": "../../img/l/SANGEET/NP-549.jpg"
+    },
+    {
+     "s": "../../img/s/SANGEET/NP-556.jpg",
+     "l": "../../img/l/SANGEET/NP-556.jpg"
+    }
+   ]
+  },
+  {
+   "key": "WEDDING",
+   "title": "Wedding",
+   "note": "",
+   "photos": [
+    {
+     "s": "../../img/s/WEDDING/NP-104.jpg",
+     "l": "../../img/l/WEDDING/NP-104.jpg"
+    },
+    {
+     "s": "../../img/s/WEDDING/NP-117.jpg",
+     "l": "../../img/l/WEDDING/NP-117.jpg"
+    },
+    {
+     "s": "../../img/s/WEDDING/NP-133.jpg",
+     "l": "../../img/l/WEDDING/NP-133.jpg"
+    },
+    {
+     "s": "../../img/s/WEDDING/NP-73.jpg",
+     "l": "../../img/l/WEDDING/NP-73.jpg"
+    },
+    {
+     "s": "../../img/s/WEDDING/NP-76.jpg",
+     "l": "../../img/l/WEDDING/NP-76.jpg"
+    },
+    {
+     "s": "../../img/s/WEDDING/NP-81.jpg",
+     "l": "../../img/l/WEDDING/NP-81.jpg"
+    }
+   ]
+  },
+  {
+   "key": "RECEPTION PARTY",
+   "title": "Reception",
+   "note": "Nobody left the dance floor",
+   "photos": [
+    {
+     "s": "../../img/s/RECEPTION PARTY/NP-102.jpg",
+     "l": "../../img/l/RECEPTION PARTY/NP-102.jpg"
+    },
+    {
+     "s": "../../img/s/RECEPTION PARTY/NP-1095.jpg",
+     "l": "../../img/l/RECEPTION PARTY/NP-1095.jpg"
+    },
+    {
+     "s": "../../img/s/RECEPTION PARTY/NP-1099.jpg",
+     "l": "../../img/l/RECEPTION PARTY/NP-1099.jpg"
+    },
+    {
+     "s": "../../img/s/RECEPTION PARTY/NP-1108.jpg",
+     "l": "../../img/l/RECEPTION PARTY/NP-1108.jpg"
+    },
+    {
+     "s": "../../img/s/RECEPTION PARTY/NP-1109.jpg",
+     "l": "../../img/l/RECEPTION PARTY/NP-1109.jpg"
+    },
+    {
+     "s": "../../img/s/RECEPTION PARTY/NP-1114.jpg",
+     "l": "../../img/l/RECEPTION PARTY/NP-1114.jpg"
+    }
+   ]
+  }
+ ],
+ "cover": {
+  "hero": "../../img/l/HALDI/NP-250.jpg",
+  "couple": "Preethi & Neel",
+  "dates": "April 24\u201325, 2026",
+  "gallery_link": "https://photos.preethiandneel.com"
+ }
+}

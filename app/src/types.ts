@@ -190,6 +190,17 @@ export interface HouseholdMember {
   wrapped: Wrapped
 }
 
+/** One event's hand-picked photos (ADR 0003) — shown on every Household's Deck. */
+export interface EventHighlight {
+  /** event key, e.g. "SANGEET" — picks the colour block */
+  key: string
+  /** display name, e.g. "Sangeet" */
+  title: string
+  /** the couple's optional one-line caption ("" when none) */
+  note: string
+  photos: { s: string; l: string }[]
+}
+
 /** site_guest/h/<token>/household.json — one Deck per Household. */
 export interface Household {
   title: string
@@ -198,6 +209,11 @@ export interface Household {
   members: HouseholdMember[]
   /** keyed by sorted comma-joined cids of a member subset */
   summary: Record<string, { n_photos: number; n_events: number; events: EventStat[] }>
-  /** "light" (Task 6): a solo light Household — Cover + couple picks + own gallery only */
-  mode?: "light"
+  /** "light": a solo light Household — Cover + Event highlights + own gallery only.
+   *  "highlights": no named member — Cover + Event highlights only (`members` is empty). */
+  mode?: "light" | "highlights"
+  /** the couple's hand-picked photos per event; absent when none are published */
+  highlights?: EventHighlight[]
+  /** highlights-only Decks: what the Cover shows */
+  cover?: { hero: string; couple: string; dates: string; gallery_link: string }
 }

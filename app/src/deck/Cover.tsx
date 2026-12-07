@@ -7,7 +7,7 @@ import type { Wrapped } from "@/types"
  * with a soft blurred copy of the hero behind everything so a portrait hero
  * never looks stretched or boxed.
  */
-export default function Cover({ data }: { data: Wrapped }) {
+export default function Cover({ data, tagline }: { data: Wrapped; tagline?: string }) {
   return (
     <section
       className="card relative overflow-hidden !p-0 lg:grid lg:grid-cols-[55%_45%]"
@@ -63,7 +63,7 @@ export default function Cover({ data }: { data: Wrapped }) {
           Wedding Wrapped
         </h1>
         <p className="body mt-4 max-w-[30ch] text-muted lg:mt-6">
-          We went through every photo. Here&rsquo;s you.
+          {tagline ?? "We went through every photo. Here’s you."}
         </p>
       </div>
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Household, PoolEntry, PoolFile, Shot, Wrapped } from "@/types"
 import { rewriteWrappedUrls } from "@/api"
 import { cleanSel, mergePools, readHash, toggle, viewFor, writeHash } from "@/lib/selection"
+import { coverWrapped, isHousehold } from "@/lib/household"
+import EventHighlights from "./EventHighlights"
 import MemberPicker, { type PickerMember } from "./MemberPicker"
 import Cover from "./Cover"
 import TheNumber from "./TheNumber"
@@ -130,8 +132,8 @@ async function fetchHousehold(): Promise<Household | null> {
   try {
     const r = await fetch("./household.json", { cache: "no-cache" })
     if (!r.ok) return null
-    const h = (await r.json()) as Household
-    return h && Array.isArray(h.members) && h.members.length > 0 ? h : null
+    const h: unknown = await r.json()
+    return isHousehold(h) ? h : null
   } catch {
     return null
   }
@@ -174,6 +176,15 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
     ;(standalone ? fetchHousehold() : Promise.resolve(null))
       .then((household) => {
         if (cancelled || !household) return household
+        if (household.mode === "highlights") {
+          // no named member (ADR 0003): the cover + Event highlights; nothing to select
+          const cover = coverWrapped(household)
+          householdRef.current = null
+          setSelected([])
+          document.title = `${household.title}’s Wedding Wrapped · ${cover.couple}`
+          setState({ status: "ready", data: cover, household })
+          return household
+        }
         const cids = household.members.map((m) => m.cid)
         const multi = cids.length > 1 && household.mode !== "light"
         const sel = multi ? cleanSel(readHash(location.hash).sel, cids) : cids
@@ -265,6 +276,9 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
   }, [view])
   const household = state.status === "ready" ? state.household : null
   const light = household?.mode === "light"
+  /** no named member: Cover + Event highlights only (ADR 0003) */
+  const highlightsOnly = household?.mode === "highlights"
+  const eventHighlights = household?.highlights ?? []
   useEffect(() => {
     // Household deck: pool-<cid>.json for each selected member, once each. Fetched as soon as
     // the deck is up (not on first #/all open) because the "See all N" CTA needs the union's
@@ -307,7 +321,7 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
   // What the sections render: a Household's Selection view, or the plain per-guest Wrapped.
   const data = useMemo<Wrapped | null>(() => {
     if (state.status !== "ready") return null
-    if (!state.household) return state.data
+    if (!state.household || state.household.mode === "highlights") return state.data
     const h = state.household
     return viewFor(h, light || selected.length === 0 ? h.members.map((m) => m.cid) : selected)
   }, [state, light, selected])
@@ -372,10 +386,10 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
     return () => window.removeEventListener("keydown", onKey)
   }, [state.status])
 
-  // A light Household has no map and no All photos: those routes fall back to the deck.
-  const effView: View = light ? "deck" : view
+  // A light or highlights-only Household has no map and no All photos: those routes fall back to the deck.
+  const effView: View = light || highlightsOnly ? "deck" : view
   const picker =
-    household && !light && members.length > 1 && derived ? (
+    household && !light && !highlightsOnly && members.length > 1 && derived ? (
       <MemberPicker
         members={members}
         selected={selected}
@@ -455,18 +469,38 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
                 {/* clearance for the fixed download bar */}
                 <div aria-hidden="true" className="h-24 lg:h-28" />
               </main>
+            ) : highlightsOnly ? (
+              <main className="deck">
+                {/* No named member (ADR 0003): Cover + Event highlights + the gallery link */}
+                <Cover data={data} tagline="We went through every photo. Here are our favourites." />
+                <EventHighlights events={eventHighlights} couple={data.couple} onOpen={openLightbox} />
+                {data.gallery_link && (
+                  <p className="px-6 pb-16 text-center text-[14px] text-muted lg:text-[16px]">
+                    Every photo from the weekend, in full resolution:{" "}
+                    <a href={data.gallery_link} target="_blank" rel="noreferrer" className="text-gold underline decoration-gold/40 underline-offset-4 hover:decoration-gold">
+                      the photographer&rsquo;s gallery →
+                    </a>
+                  </p>
+                )}
+                <div aria-hidden="true" className="h-24 lg:h-28" />
+              </main>
             ) : light ? (
               <main className="deck">
-                {/* Light solo Household: Cover + the couple's picks + their own gallery only */}
+                {/* Light solo Household: Cover + Event highlights + their own gallery only.
+                    The old "Picked by" grid stays as the fallback while none are published. */}
                 <Cover data={data} />
-                <FeaturedGrid
-                  eyebrow={`Picked by ${data.couple}`}
-                  urls={derived.pickUrls}
-                  personName={data.name}
-                  accent={derived.accent}
-                  accentInk={derived.accentInk}
-                  onOpen={openLightbox}
-                />
+                {eventHighlights.length > 0 ? (
+                  <EventHighlights events={eventHighlights} couple={data.couple} onOpen={openLightbox} />
+                ) : (
+                  <FeaturedGrid
+                    eyebrow={`Picked by ${data.couple}`}
+                    urls={derived.pickUrls}
+                    personName={data.name}
+                    accent={derived.accent}
+                    accentInk={derived.accentInk}
+                    onOpen={openLightbox}
+                  />
+                )}
                 <PhotoWall
                   shots={derived.wallShots}
                   personName={data.name}
@@ -505,6 +539,8 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
                   gridClass="grid-cols-2 sm:grid-cols-3"
                   aspectClass="aspect-[4/3]"
                 />
+                {/* Event highlights — the couple's hand-picked photos per event (ADR 0003) */}
+                <EventHighlights events={eventHighlights} couple={data.couple} onOpen={openLightbox} />
                 {/* 6 · Everything else (selectable) */}
                 <PhotoWall
                   shots={derived.wallShots}
@@ -524,7 +560,12 @@ export default function Deck({ src = "./wrapped.json", rewrite = false, embedded
                 bar over the map would advertise "Tap photos to select" above photos that
                 can't be, and offer "Download all N" for the deck's N, not the N on screen. */}
             {effView !== "map" && (
-              <DownloadBar slug={data.slug || "wedding-wrapped"} accent={derived.accent} accentInk={derived.accentInk} />
+              <DownloadBar
+                slug={data.slug || "wedding-wrapped"}
+                accent={derived.accent}
+                accentInk={derived.accentInk}
+                selectedOnly={highlightsOnly}
+              />
             )}
 
             {/* Inside the provider on purpose: the lightbox selects too (#42), and

@@ -8,6 +8,8 @@ interface DownloadBarProps {
   accent: string
   /** ink that reads on the accent (build-time chosen; dark by default) */
   accentInk: string
+  /** highlights-only Decks: no "Download all"; the bar shows only while a photo is selected */
+  selectedOnly?: boolean
 }
 
 type Job = { kind: "all" | "sel"; done: number; total: number } | null
@@ -17,7 +19,7 @@ type Job = { kind: "all" | "sel"; done: number; total: number } | null
  * § Selection & download: "Download all N" (secondary) and "Download N" (primary).
  * The live count element carries aria-live so screen readers hear selection changes.
  */
-export default function DownloadBar({ slug, accent, accentInk }: DownloadBarProps) {
+export default function DownloadBar({ slug, accent, accentInk, selectedOnly = false }: DownloadBarProps) {
   const sel = useSelection()
   const [job, setJob] = useState<Job>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -31,7 +33,9 @@ export default function DownloadBar({ slug, accent, accentInk }: DownloadBarProp
     refocus.current = false
     allRef.current?.focus()
   }, [job])
-  if (!sel) return null
+  // selectedOnly (highlights-only Decks): no "Download all" — the bar appears once a photo is
+  // selected in the lightbox, so a guest can still take one.
+  if (!sel || (selectedOnly && sel.count === 0 && job === null)) return null
 
   const allN = sel.downloadAll.length
   const selN = sel.count
@@ -86,7 +90,7 @@ export default function DownloadBar({ slug, accent, accentInk }: DownloadBarProp
           {note && <span className="ml-2 text-muted/80">· {note}</span>}
         </p>
         <div className="flex shrink-0 items-center gap-2">
-          <button
+          {!selectedOnly && <button
             ref={allRef}
             type="button"
             onClick={() => void run("all")}
@@ -95,7 +99,7 @@ export default function DownloadBar({ slug, accent, accentInk }: DownloadBarProp
             className="rounded-full border border-white/25 px-4 py-2.5 text-[14px] font-semibold text-ink hover:border-haldi focus:outline-none focus-visible:ring-2 focus-visible:ring-haldi disabled:opacity-50 lg:px-5"
           >
             {allLabel}
-          </button>
+          </button>}
           <button
             type="button"
             onClick={() => void run("sel")}
