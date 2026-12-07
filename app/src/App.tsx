@@ -11,6 +11,7 @@ import PeopleView from "@/views/PeopleView"
 import GroupsView from "@/views/GroupsView"
 import ReviewView from "@/views/ReviewView"
 import NameFlowView from "@/views/NameFlowView"
+import EventHighlightsView from "@/views/EventHighlightsView"
 import WrappedIndex from "@/views/WrappedIndex"
 
 /**
@@ -61,7 +62,7 @@ function Unified() {
 
   useEffect(() => {
     if (!isDeck) {
-      const t = { admin: "Admin · Wedding Wrapped", name: "Name · Wedding Wrapped", people: "People · Wedding Wrapped", groups: "Groups · Wedding Wrapped", review: "Review · Wedding Wrapped", wrapped: "Wrapped · Wedding Wrapped" }[route.view]
+      const t = { admin: "Admin · Wedding Wrapped", name: "Name · Wedding Wrapped", highlights: "Event highlights · Wedding Wrapped", people: "People · Wedding Wrapped", groups: "Groups · Wedding Wrapped", review: "Review · Wedding Wrapped", wrapped: "Wrapped · Wedding Wrapped" }[route.view]
       document.title = t
       window.scrollTo(0, 0)
     }
@@ -71,6 +72,7 @@ function Unified() {
     <Shell view={route.view} dark={isDeck}>
       {route.view === "admin" && <AdminView route={route} go={go} />}
       {route.view === "name" && <NameFlowView />}
+      {route.view === "highlights" && <EventHighlightsView />}
       {route.view === "people" && <PeopleView route={route} go={go} />}
       {route.view === "groups" && <GroupsView route={route} go={go} />}
       {route.view === "review" && <ReviewView route={route} go={go} />}

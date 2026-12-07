@@ -117,7 +117,7 @@ def candidates(pp, photos, names, not_guest, bars, couple, event):
         g = by_photo.get(r.photo_id)
         people, q, n_faces, both = [], 0.0, 0, False
         if g is not None:
-            n_faces = int(g.n_faces.iloc[0])
+            n_faces = int(g.n_faces.iloc[0]) if "n_faces" in g else len(g)
             both = couple <= set(int(c) for c in g.cluster_id)
             prom = g[(g.prom >= PROMINENT_PROM) & (g["size"] >= PROMINENT_SIZE)].sort_values("size", ascending=False)
             if len(prom):

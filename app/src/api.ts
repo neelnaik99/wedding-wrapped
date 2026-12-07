@@ -1,3 +1,5 @@
+import type { HDoc } from "@/lib/highlights"
+
 /** Typed client for the label server (http://localhost:8792, same origin at runtime). */
 
 export type LabelStatus = "labeled" | "not_guest" | "merged"
@@ -252,14 +254,37 @@ async function getJSON<T>(url: string): Promise<T> {
   if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${url}`)
   return (await r.json()) as T
 }
-/** Like postJSON, but a 409 is an answer ({ok:false, msg}), not an error. */
+/** Like postJSON, but a 409 or 400 is an answer ({ok:false, msg}), not an error. */
+/** One photo of an event in the #/event-highlights picker. */
+export interface HighlightTile {
+  photo_id: string
+  url: string
+  /** HH:MM it was taken */
+  t: string
+  n_faces: number
+  /** both Preethi and Neel are in frame */
+  couple: boolean
+  /** mean look score of the prominent faces — the default sort */
+  q: number
+  /** prominent people in frame; `warn` says why this photo might be unkind to them */
+  people: { cid: number; name: string; warn: "below their bar" | "blink" | null }[]
+  warn: boolean
+}
+export interface EventHighlightsState {
+  doc: HDoc
+  events: { key: string; title: string; n_photos: number }[]
+  import_available: boolean
+  max: number
+  error?: string
+}
+
 async function postSoft<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   })
-  if (!r.ok && r.status !== 409) throw new Error(`${r.status} ${r.statusText} — ${url}`)
+  if (!r.ok && r.status !== 409 && r.status !== 400) throw new Error(`${r.status} ${r.statusText} — ${url}`)
   return (await r.json()) as T
 }
 
@@ -299,6 +324,12 @@ export const api = {
   namingQueue: () => getJSON<NamingQueue>("/api/naming_queue"),
   namingSkip: (body: { cid: number; kind: "fragment" | "unknown"; against?: string | null }) =>
     postJSON<{ ok: boolean }>("/api/naming_skip", body),
+  eventHighlights: () => getJSON<EventHighlightsState>("/api/event_highlights"),
+  eventHighlightCandidates: (event: string) =>
+    getJSON<{ event: string; candidates: HighlightTile[] }>(`/api/event_highlights/candidates?event=${encodeURIComponent(event)}`),
+  /** Saves the couple's hand-pick. A rejected document comes back as {ok:false, msg}. */
+  saveEventHighlights: (doc: HDoc) => postSoft<{ ok: boolean; doc?: HDoc; msg?: string }>("/api/event_highlights", { doc }),
+  importEventHighlights: () => postJSON<{ ok: boolean; doc: HDoc }>("/api/event_highlights/import", {}),
   /** Names a cluster only if it has no label yet; a refusal comes back as {ok:false, msg}. */
   namingLabel: (body: { cid: number; label?: Label; same_as?: number }) =>
     postSoft<{ ok: boolean; label?: Label; msg?: string }>("/api/naming_label", body),

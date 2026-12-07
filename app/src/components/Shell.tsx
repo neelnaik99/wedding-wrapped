@@ -10,6 +10,7 @@ import type { View } from "@/router"
 const NAV: { view: View | "review"; label: string; hash: string }[] = [
   { view: "admin", label: "Admin", hash: "#/admin" },
   { view: "name", label: "Name", hash: "#/name" },
+  { view: "highlights", label: "Event highlights", hash: "#/event-highlights" },
   { view: "people", label: "People", hash: "#/people" },
   { view: "groups", label: "Groups", hash: "#/groups-admin" },
   { view: "review", label: "Review", hash: "#/review" },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 
-export type View = "admin" | "name" | "people" | "groups" | "review" | "wrapped"
+export type View = "admin" | "name" | "highlights" | "people" | "groups" | "review" | "wrapped"
 
 export interface Route {
   view: View
@@ -27,6 +27,8 @@ export function parseHash(hash: string): Route {
         ? "groups"
         : v === "name"
           ? "name"
+          : v === "event-highlights"
+            ? "highlights"
           : v === "review"
             ? "review"
           : v === "wrapped"
@@ -50,7 +52,7 @@ export function parseHash(hash: string): Route {
 
 export function buildHash(view: View, slug?: string | null, params?: Record<string, string | null | undefined>): string {
   // "groups" routes to #/groups-admin so it can't collide with the server's standalone /groups page
-  let h = `#/${view === "groups" ? "groups-admin" : view}`
+  let h = `#/${view === "groups" ? "groups-admin" : view === "highlights" ? "event-highlights" : view}`
   if (slug) h += `/${encodeURIComponent(slug)}`
   if (params) {
     const sp = new URLSearchParams()

@@ -160,3 +160,8 @@ def test_a_photo_with_no_detected_people_is_still_offered():
 def test_import_picks_sorts_each_photo_under_its_own_event():
     assert eh.import_picks(["SANGEET/b.jpg", "HALDI/c.jpg", "GONE/x.jpg", "SANGEET/a.jpg"], GAL) == {"events": [
         {"key": "HALDI", "photos": ["HALDI/c.jpg"]}, {"key": "SANGEET", "photos": ["SANGEET/b.jpg", "SANGEET/a.jpg"]}]}
+
+
+def test_face_count_falls_back_to_the_rows_when_the_column_is_absent():
+    pp = _pp([("SANGEET/a.jpg", 1, 1.0, 90, 70, 0.5, 0), ("SANGEET/a.jpg", 2, 1.0, 90, 70, 0.5, 0)]).drop(columns=["n_faces"])
+    assert eh.candidates(pp, _photos(["SANGEET/a.jpg"]), {}, set(), {}, COUPLE, "SANGEET")[0]["n_faces"] == 2
