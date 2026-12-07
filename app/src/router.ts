@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 
-export type View = "admin" | "people" | "groups" | "review" | "wrapped"
+export type View = "admin" | "name" | "people" | "groups" | "review" | "wrapped"
 
 export interface Route {
   view: View
@@ -25,8 +25,10 @@ export function parseHash(hash: string): Route {
       ? "people"
       : v === "groups-admin"
         ? "groups"
-        : v === "review"
-          ? "review"
+        : v === "name"
+          ? "name"
+          : v === "review"
+            ? "review"
           : v === "wrapped"
             ? "wrapped"
             : "admin"

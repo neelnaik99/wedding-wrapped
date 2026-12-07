@@ -14,12 +14,14 @@ interface CommandProps {
   onPickGuest: (g: Guest) => void
   onCustomName: (name: string) => void
   onClear?: () => void
+  /** guest ids to suggest first (naming flow) */
+  boost?: number[]
 }
 
 /** The guest-list combobox body (ranked suggestions, custom name, clear) — reused by the table cell and the face menu. */
-export function NameCommand({ cid, current, clusterEvents, guests, usedBy, onPickGuest, onCustomName, onClear }: CommandProps) {
+export function NameCommand({ cid, current, clusterEvents, guests, usedBy, onPickGuest, onCustomName, onClear, boost }: CommandProps) {
   const [q, setQ] = useState("")
-  const ranked = useMemo(() => rankGuests(guests, q, clusterEvents, usedBy, 10, cid), [guests, q, clusterEvents, usedBy, cid])
+  const ranked = useMemo(() => rankGuests(guests, q, clusterEvents, usedBy, 10, cid, boost), [guests, q, clusterEvents, usedBy, cid, boost])
   const qt = q.trim()
   const exact = qt && ranked.some((r) => r.g.name.toLowerCase() === qt.toLowerCase())
   return (

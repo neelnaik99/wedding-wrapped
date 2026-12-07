@@ -9,6 +9,7 @@ import type { View } from "@/router"
 // until the route exists, so it's typed alongside the real views here.
 const NAV: { view: View | "review"; label: string; hash: string }[] = [
   { view: "admin", label: "Admin", hash: "#/admin" },
+  { view: "name", label: "Name", hash: "#/name" },
   { view: "people", label: "People", hash: "#/people" },
   { view: "groups", label: "Groups", hash: "#/groups-admin" },
   { view: "review", label: "Review", hash: "#/review" },

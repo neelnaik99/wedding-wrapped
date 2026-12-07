@@ -17,7 +17,9 @@ export function rankGuests(
   clusterEvents: Record<string, number> | undefined,
   usedBy: Record<number, number[]>,
   limit = 8,
-  excludeCid?: number
+  excludeCid?: number,
+  /** guest ids to float to the top while the query is empty (the naming flow's Household hints) */
+  boost?: number[]
 ): RankedGuest[] {
   const q = query.trim().toLowerCase()
   const evs = new Set(Object.keys(clusterEvents ?? {}).map((e) => RSVP[e] ?? e))
@@ -38,6 +40,7 @@ export function rankGuests(
     const used = usedBy[g.id]?.filter((c) => c !== excludeCid)
     const usedList = used && used.length ? used : undefined
     if (!usedList) s += 1.5
+    if (!q && boost?.includes(g.id)) s += 100
     out.push({ g, score: s, fit, usedBy: usedList })
   }
   out.sort((a, b) => b.score - a.score || a.g.name.localeCompare(b.g.name))

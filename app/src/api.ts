@@ -202,6 +202,51 @@ export interface HistoryRow {
   who: string
 }
 
+/** Shared evidence for a queue candidate that is a face cluster. */
+interface NamingClusterBase {
+  cid: number
+  /** photos where this person is not background and not blinking */
+  photos_unlocked: number
+  events: Record<string, number>
+  costars: { person: string; name: string; cid: number; n: number; face: string }[]
+  faces: ClusterFace[]
+  context: ClusterFace[]
+}
+/** An unlabeled cluster that is very probably an already-named person. */
+export interface NamingFragment extends NamingClusterBase {
+  kind: "fragment"
+  person: string
+  name: string
+  /** that person's closest cluster — the merge target */
+  target: number
+  sim: number
+  runner_up: number
+  target_faces: ClusterFace[]
+}
+/** An unlabeled cluster with enough real photos to matter. */
+export interface NamingUnknown extends NamingClusterBase {
+  kind: "unknown"
+  /** guest ids to suggest first: unassigned Household members of the named co-stars */
+  boost: number[]
+}
+/** A guest-list person with no cluster whose Household has a named member. */
+export interface NamingMissingGuest {
+  kind: "missing_guest"
+  guest_id: number
+  name: string
+  household: string
+  photos_unlocked: number
+  named_cids: number[]
+  near: { cid: number; n: number; photos_unlocked: number; face: string }[]
+}
+export type NamingCandidate = NamingFragment | NamingUnknown | NamingMissingGuest
+export interface NamingQueue {
+  progress: { named_guests: number; guests_with_clusters: number; left: number }
+  candidates: NamingCandidate[]
+  /** set instead of the above when the server can't build the queue */
+  error?: string
+}
+
 async function getJSON<T>(url: string): Promise<T> {
   const r = await fetch(url, { cache: "no-store" })
   if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${url}`)
@@ -240,6 +285,9 @@ export const api = {
     ),
   label: (body: Record<string, unknown> & { cid: number }) =>
     postJSON<{ ok: boolean }>("/api/label", body),
+  namingQueue: () => getJSON<NamingQueue>("/api/naming_queue"),
+  namingSkip: (body: { cid: number; kind: "fragment" | "unknown"; against?: string | null }) =>
+    postJSON<{ ok: boolean }>("/api/naming_skip", body),
   undo: () => postJSON<{ ok: boolean; cid?: number; restored?: Label | null; msg?: string }>("/api/undo", {}),
   importCsv: (csv: string) => postJSON<{ ok: boolean; n: number }>("/api/import", { csv }),
 }
