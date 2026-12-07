@@ -36,6 +36,10 @@ export interface Guest {
 export interface PeopleResponse {
   rows: PersonRow[]
   guests: Guest[]
+  /** the server's --min: where the "at least X photos" slider starts */
+  min?: number
+  /** largest cluster's photo count: the slider's top end */
+  max_photos?: number
 }
 
 export interface ClusterFace {

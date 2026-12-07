@@ -17,7 +17,7 @@ interface Props {
 }
 
 export default function NamerDrawer({ cid, onClose, onNavigate, go }: Props) {
-  const { rows, guests, usedBy, saveLabel, toast, names } = useStore()
+  const { queue: rows, rows: allRows, guests, usedBy, saveLabel, toast, names } = useStore()
   const [cur, setCur] = useState<ClusterPayload | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [q, setQ] = useState("")
@@ -26,7 +26,8 @@ export default function NamerDrawer({ cid, onClose, onNavigate, go }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const idx = rows.findIndex((r) => r.cid === cid)
-  const row = idx >= 0 ? rows[idx] : null
+  // a cluster below the slider (deep link, merge target) still shows its label; it just isn't in prev/next
+  const row = idx >= 0 ? rows[idx] : allRows.find((r) => r.cid === cid) ?? null
   const label: Label | null = row ? row.label : cur?.label ?? null
   const st = rowStatus(label)
 
@@ -131,13 +132,13 @@ export default function NamerDrawer({ cid, onClose, onNavigate, go }: Props) {
   const clear = useCallback(() => void saveLabel(cid, null), [saveLabel, cid])
   const merge = useCallback(
     async (into: number) => {
-      const tgt = rows.find((r) => r.cid === into)?.label
+      const tgt = allRows.find((r) => r.cid === into)?.label
       const l: Label = tgt && tgt.status === "labeled" ? { ...tgt } : { status: "merged", merge_into: into }
       await saveLabel(cid, l)
       toast(`#${cid} merged into #${into}${tgt?.name ? ` (${tgt.name})` : ""}`)
       skip()
     },
-    [rows, saveLabel, cid, toast, skip]
+    [allRows, saveLabel, cid, toast, skip]
   )
   const confirmProvisional = useCallback(() => {
     if (!label) return
@@ -245,7 +246,7 @@ export default function NamerDrawer({ cid, onClose, onNavigate, go }: Props) {
             <div className="flex items-baseline gap-2">
               <span className="text-[16px] font-semibold">#{cid}</span>
               <span className="text-[12px] text-ws-muted">
-                {(cur?.photos ?? row?.photos ?? 0).toLocaleString()} photos · {idx + 1} of {rows.length}
+                {(cur?.photos ?? row?.photos ?? 0).toLocaleString()} photos · {idx >= 0 ? `${idx + 1} of ${rows.length}` : "below the photo filter"}
               </span>
             </div>
             <div

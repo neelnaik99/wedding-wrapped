@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowDown, ArrowUp, Download, Upload } from "lucide-react"
 import { useStore } from "@/store"
-import { buildHash, type Route } from "@/router"
+import { buildHash, navigate, type Route } from "@/router"
 import { api, EV_ABBR, EVN, EVENT_ORDER, guestLabel, rowStatus, STATUS_TEXT, type PersonRow, type RowStatus } from "@/api"
 import NameCombobox from "@/components/NameCombobox"
 import NamerDrawer from "@/views/NamerDrawer"
@@ -30,7 +30,10 @@ const STATUS_CLS: Record<RowStatus, string> = {
 }
 
 export default function AdminView({ route, go }: { route: Route; go: (h: string) => void }) {
-  const { rows, guests, loading, error, usedBy, saveLabel, undo, toast, refresh } = useStore()
+  const { queue: rows, rows: allRows, minPhotos, setMinPhotos, maxPhotos, guests, loading, error, usedBy, saveLabel, undo, toast, refresh } = useStore()
+  // 2,900 clusters at "at least 1" would mount a combobox per row: render in pages
+  const PAGE = 300
+  const [limit, setLimit] = useState(PAGE)
   const [filter, setFilter] = useState<Filter>((route.params.get("f") as Filter) || "all")
   const [q, setQ] = useState(route.params.get("q") || "")
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "photos", dir: -1 })
@@ -38,7 +41,7 @@ export default function AdminView({ route, go }: { route: Route; go: (h: string)
   const openCid = route.params.get("cid") ? Number(route.params.get("cid")) : null
 
   const setHash = (patch: Record<string, string | null>) => {
-    const p: Record<string, string | null> = { f: filter === "all" ? null : filter, q: q || null, cid: openCid != null ? String(openCid) : null, ...patch }
+    const p: Record<string, string | null> = { f: filter === "all" ? null : filter, q: q || null, min: String(minPhotos), cid: openCid != null ? String(openCid) : null, ...patch }
     go(buildHash("admin", null, p))
   }
   const openCluster = (cid: number | null) => setHash({ cid: cid == null ? null : String(cid) })
@@ -98,6 +101,14 @@ export default function AdminView({ route, go }: { route: Route; go: (h: string)
     return v
   }, [rows, filter, q, sort, usedBy])
 
+  useEffect(() => setLimit(PAGE), [filter, q, sort, minPhotos])
+  // keep ?min= in the hash so a reload or shared link lands on the same slice (replace: no history spam while dragging)
+  useEffect(() => {
+    if (loading || route.params.get("min") === String(minPhotos)) return
+    const p: Record<string, string | null> = Object.fromEntries(route.params.entries())
+    navigate(buildHash("admin", null, { ...p, min: String(minPhotos) }), true)
+  }, [minPhotos, loading, route.params])
+
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === "photos" || key === "cid" ? -1 : 1 }))
 
@@ -156,7 +167,7 @@ export default function AdminView({ route, go }: { route: Route; go: (h: string)
         <div>
           <h1 className="text-[20px] font-semibold tracking-tight">People &amp; names</h1>
           <p className="mt-0.5 text-[13px] text-ws-muted">
-            {rows.length} face clusters (≥15 photos) · {guests.length} guests ·{" "}
+            {rows.length.toLocaleString()} of {allRows.length.toLocaleString()} face clusters (≥{minPhotos} photo{minPhotos === 1 ? "" : "s"}) · {guests.length} guests ·{" "}
             <b className="font-medium text-ws-ink">{counts.placed}</b> guests placed
           </p>
         </div>
@@ -223,8 +234,10 @@ export default function AdminView({ route, go }: { route: Route; go: (h: string)
           onChange={(e) => setQ(e.target.value)}
           onBlur={() => setHash({ q: q || null })}
         />
-        <span className="text-[12px] text-ws-muted">{visible.length} shown</span>
+        <span className="text-[12px] text-ws-muted">{visible.length.toLocaleString()} shown</span>
       </div>
+
+      <MinPhotosSlider value={minPhotos} max={maxPhotos} onChange={setMinPhotos} count={rows.length} total={allRows.length} />
 
       {/* Event-code legend (#5): mono caption, contrast-safe gold; codes match the Events column. */}
       <div className="mb-3 font-mono text-[10px] leading-relaxed tracking-[0.06em] text-ws-accentText">
@@ -263,7 +276,7 @@ export default function AdminView({ route, go }: { route: Route; go: (h: string)
                 <td colSpan={9} className="py-10 text-center text-ws-muted">Nothing matches.</td>
               </tr>
             )}
-            {visible.map((r) => {
+            {visible.slice(0, limit).map((r) => {
               const st = rowStatus(r.label)
               const gid = r.label?.guest_id
               const also = gid != null ? (usedBy[gid] ?? []).filter((c) => c !== r.cid) : []
@@ -301,8 +314,8 @@ export default function AdminView({ route, go }: { route: Route; go: (h: string)
                     {st === "merged" ? (
                       <span className="text-[13px] text-ws-muted">
                         → #{r.label.merge_into}
-                        {r.label.merge_into != null && rows.find((x) => x.cid === r.label.merge_into)?.label?.name
-                          ? ` (${rows.find((x) => x.cid === r.label.merge_into)?.label?.name})`
+                        {r.label.merge_into != null && allRows.find((x) => x.cid === r.label.merge_into)?.label?.name
+                          ? ` (${allRows.find((x) => x.cid === r.label.merge_into)?.label?.name})`
                           : ""}
                       </span>
                     ) : st === "not_guest" ? (
@@ -360,6 +373,15 @@ export default function AdminView({ route, go }: { route: Route; go: (h: string)
                 </tr>
               )
             })}
+            {visible.length > limit && (
+              <tr>
+                <td colSpan={9} className="py-4 text-center">
+                  <button type="button" className="ws-btn" onClick={() => setLimit((n) => n + PAGE)}>
+                    Show {Math.min(PAGE, visible.length - limit).toLocaleString()} more ({(visible.length - limit).toLocaleString()} hidden)
+                  </button>
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -388,4 +410,75 @@ function householdName(party: string | undefined, guests: { party: string; envel
   if (g) return g.envelope
   const m = party.match(/^[0-9a-f-]{36}-(.+)$/i)
   return m ? m[1].replace(/-/g, " ") : party
+}
+
+/**
+ * "At least X photos" filter over every face cluster, 1 → the largest cluster.
+ * Log-scaled: most clusters are tiny (1–5 photos) and a handful are huge (the couple ~1,500),
+ * so a linear track would spend nearly all its length above 100. Steps land on whole numbers.
+ */
+function MinPhotosSlider({ value, max, onChange, count, total }: { value: number; max: number; onChange: (n: number) => void; count: number; total: number }) {
+  const STEPS = 1000
+  const lnMax = Math.log(Math.max(2, max))
+  const toPos = (v: number) => Math.round((Math.log(Math.max(1, Math.min(v, max))) / lnMax) * STEPS)
+  const fromPos = (p: number) => Math.max(1, Math.min(max, Math.round(Math.exp((p / STEPS) * lnMax))))
+  const [draft, setDraft] = useState(String(value))
+  useEffect(() => setDraft(String(value)), [value])
+  const commit = () => {
+    const n = Number(draft)
+    if (Number.isFinite(n) && n >= 1) onChange(Math.min(max, Math.floor(n)))
+    else setDraft(String(value))
+  }
+  const stops = [1, 2, 5, 15, 50, 150, 500].filter((n) => n < max)
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-ws-line bg-white px-3 py-2">
+      <label htmlFor="min-photos" className="whitespace-nowrap text-[12px] font-medium text-ws-ink">
+        At least
+      </label>
+      <input
+        aria-label="Minimum photos per face cluster"
+        className="ws-input w-[72px] text-right tabular-nums"
+        inputMode="numeric"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ""))}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && commit()}
+      />
+      <span className="whitespace-nowrap text-[12px] text-ws-muted">photos of the face</span>
+      <div className="relative min-w-[220px] flex-1">
+        <input
+          id="min-photos"
+          type="range"
+          min={0}
+          max={STEPS}
+          step={1}
+          value={toPos(value)}
+          onChange={(e) => onChange(fromPos(Number(e.target.value)))}
+          className="w-full accent-[#b8862b]"
+          list="min-photos-stops"
+        />
+        <datalist id="min-photos-stops">
+          {[...stops, max].map((n) => (
+            <option key={n} value={toPos(n)} label={String(n)} />
+          ))}
+        </datalist>
+        <div className="relative h-3 font-mono text-[10px] text-ws-muted">
+          {[...stops, max].map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => onChange(n)}
+              className="absolute -translate-x-1/2 hover:text-ws-ink"
+              style={{ left: `${(toPos(n) / STEPS) * 100}%` }}
+            >
+              {n.toLocaleString()}
+            </button>
+          ))}
+        </div>
+      </div>
+      <span className="whitespace-nowrap text-[12px] tabular-nums text-ws-muted">
+        <b className="font-medium text-ws-ink">{count.toLocaleString()}</b> / {total.toLocaleString()} clusters
+      </span>
+    </div>
+  )
 }

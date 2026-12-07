@@ -30,7 +30,9 @@ faces = faces[(faces.det_score >= .65) & (faces["size"] >= 36)]
 photos = pd.read_parquet(D / "photos.parquet")
 stats = pd.read_csv(D / "people_stats.csv", index_col=0)
 exclude = set(json.loads((D / "exclude.json").read_text())) if (D / "exclude.json").exists() else set()
-queue = [int(c) for c in stats.index if stats.loc[c, "photos"] >= a.min and c not in exclude]
+people_all = [int(c) for c in stats.index if stats.loc[c, "photos"] >= 1 and c not in exclude]   # what /api/people offers
+MIN_DEFAULT = a.min   # module-level: inside H.do_GET the name `a` is a local, so a.min there raises UnboundLocalError
+queue = [c for c in people_all if stats.loc[c, "photos"] >= MIN_DEFAULT]                               # the --min default view
 
 guests = []
 with open(os.path.expanduser(a.guests), newline="") as f:
@@ -610,12 +612,17 @@ td img{{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
         if u.path == "/api/history":
             rows = [json.loads(x) for x in HIST.read_text().splitlines()[-200:]] if HIST.exists() else []; return self._json(rows[::-1])
         if u.path == "/api/people":
+            # every cluster with >=1 photo (not just the --min queue): the admin table filters by its
+            # own "at least X photos" slider, starting at --min. Clusters whose faces all fall under the
+            # usable-face bar (det/size) have nothing to show and are skipped.
             lb = load_labels(); rows = []
-            for c in queue:
-                l = lb.get(str(c), {}); ev = faces[faces.cluster_id == c].groupby("gallery").photo_id.nunique().to_dict()
-                f = faces[faces.cluster_id == c].sort_values("det_score", ascending=False).iloc[0]
-                rows.append(dict(cid=c, photos=int(stats.loc[c, "photos"]), events=ev, face=f"/crop/{quote(f.face_id, safe='')}", label=l))
-            return self._json(dict(rows=rows, guests=guests))
+            ev_all = faces.groupby(["cluster_id", "gallery"]).photo_id.nunique()
+            best = faces.sort_values("det_score", ascending=False).drop_duplicates("cluster_id").set_index("cluster_id").face_id
+            for c in people_all:
+                if c not in best.index: continue
+                rows.append(dict(cid=c, photos=int(stats.loc[c, "photos"]), events={k: int(v) for k, v in ev_all.loc[c].items()},
+                                 face=f"/crop/{quote(best[c], safe='')}", label=lb.get(str(c), {})))
+            return self._json(dict(rows=rows, guests=guests, min=MIN_DEFAULT, max_photos=max((r["photos"] for r in rows), default=1)))
         if u.path == "/review":
             lb = load_labels(); rows = []
             for cid, l in sorted(lb.items(), key=lambda kv: -int(stats.loc[int(kv[0]), "photos"]) if int(kv[0]) in stats.index else 0):
@@ -628,7 +635,7 @@ td img{{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
 <h1>Named clusters ({len(rows)}) — click a card to open it in the namer</h1>{"".join(rows)}"""
             b = html.encode(); self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(b))); self.end_headers(); return self.wfile.write(b)
         if u.path == "/api/state":
-            lb = load_labels(); return self._json(dict(queue=queue, guests=guests, labels=lb, min=a.min,
+            lb = load_labels(); return self._json(dict(queue=queue, guests=guests, labels=lb, min=MIN_DEFAULT,
                                                      photos={int(c): int(stats.loc[c, "photos"]) for c in queue}))
         if u.path == "/api/cluster": return self._json(cluster_payload(int(q["cid"][0])))
         if u.path == "/api/face":

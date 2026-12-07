@@ -7,7 +7,7 @@ cd ~/Downloads/wedding-wrapped
 .venv/bin/python label_server.py --min 15          # → http://localhost:8792
 ```
 
-Flags: `--min 15` (only clusters with ≥N photos enter the naming queue), `--port 8792`,
+Flags: `--min 15` (where the table's "at least X photos" slider starts; see `#/admin`), `--port 8792`,
 `--guests ~/Downloads/guest-list.csv` (the RSVP export; used for name suggestions and
 labels' email/party fields).
 
@@ -21,7 +21,12 @@ standalone pages still exist: `/namer` (original label UI), `/people` (grid), `/
 
 ## `#/admin` — naming table + drawer
 
-The main table: one row per queued cluster (photos, status, name, email, party), with filter
+The main table: one row per cluster (photos, status, name, email, party). An **"At least X
+photos of the face"** slider above it runs from 1 to the largest cluster on a log scale (type an
+exact number, or click a tick: 1 · 2 · 5 · 15 · 50 · 150 · max). It starts at `--min`, is kept in
+the hash (`#/admin?min=3`), and sets the naming queue: the drawer's next/previous and "Start
+naming" only walk clusters at or above it. Sweep down to 1 to catch people who only appear in a
+few photos. Long lists render 300 rows at a time ("Show more"). Then filter
 chips (All / Unlabeled / Named / Provisional / Duplicates / Not a guest / Merged), search,
 sortable columns, CSV export/import buttons, and history/undo.
 

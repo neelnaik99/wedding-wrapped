@@ -13,7 +13,14 @@ import { api, type Guest, type Label, type PersonRow, type WrappedEntry } from "
 export type SaveStatus = "idle" | "saving" | "saved" | "error"
 
 interface Store {
+  /** every face cluster the server knows (>=1 photo) */
   rows: PersonRow[]
+  /** rows with at least `minPhotos` photos: the naming queue (#/admin table + drawer prev/next) */
+  queue: PersonRow[]
+  minPhotos: number
+  setMinPhotos: (n: number) => void
+  /** largest cluster's photo count (slider top end) */
+  maxPhotos: number
   guests: Guest[]
   loading: boolean
   error: string | null
@@ -43,6 +50,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SaveStatus>("idle")
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [wrapped, setWrapped] = useState<WrappedEntry[]>([])
+  const [maxPhotos, setMaxPhotos] = useState(1)
+  // null until the first load: then the #/admin?min= deep link, else the server's --min
+  const [minPhotos, setMinState] = useState<number | null>(() => {
+    const m = Number(new URLSearchParams(location.hash.split("?")[1] ?? "").get("min"))
+    return Number.isFinite(m) && m >= 1 ? Math.floor(m) : null
+  })
+  const setMinPhotos = useCallback((n: number) => setMinState(Math.max(1, Math.floor(n))), [])
   const toastTimer = useRef<number | null>(null)
   const statusTimer = useRef<number | null>(null)
 
@@ -57,6 +71,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const d = await api.people()
       setRows(d.rows)
       setGuests(d.guests)
+      setMaxPhotos(Math.max(1, d.max_photos ?? Math.max(1, ...d.rows.map((r) => r.photos))))
+      setMinState((m) => m ?? d.min ?? 15)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -140,6 +156,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [markSaved]
   )
 
+  const minEff = minPhotos ?? 15
+  const queue = useMemo(() => rows.filter((r) => r.photos >= minEff), [rows, minEff])
+
   const usedBy = useMemo(() => {
     const m: Record<number, number[]> = {}
     for (const r of rows) {
@@ -156,8 +175,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [rows])
 
   const value = useMemo<Store>(
-    () => ({ rows, guests, loading, error, usedBy, names, wrappedByCid, refresh, saveLabel, undo, runSaving, status, toast, toastMsg }),
-    [rows, guests, loading, error, usedBy, names, wrappedByCid, refresh, saveLabel, undo, runSaving, status, toast, toastMsg]
+    () => ({ rows, queue, minPhotos: minEff, setMinPhotos, maxPhotos, guests, loading, error, usedBy, names, wrappedByCid, refresh, saveLabel, undo, runSaving, status, toast, toastMsg }),
+    [rows, queue, minEff, setMinPhotos, maxPhotos, guests, loading, error, usedBy, names, wrappedByCid, refresh, saveLabel, undo, runSaving, status, toast, toastMsg]
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
