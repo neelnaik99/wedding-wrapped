@@ -35,3 +35,17 @@ test("a cluster named through one candidate leaves every other candidate that of
   assert.deepEqual(out.map(keyOf), ["c:20", "g:12"])
   assert.deepEqual((out[1] as any).near.map((n: any) => n.cid), [40])
 })
+
+test("Enter on a focused button or link is that control's own activation, never a confirm", () => {
+  const enter = { key: "Enter", metaKey: false, ctrlKey: false }
+  assert.equal(actionFor(enter, "fragment", "BUTTON"), null)
+  assert.equal(actionFor(enter, "fragment", "A"), null)
+  assert.equal(actionFor(enter, "fragment", "INPUT"), null)
+  assert.equal(actionFor(enter, "fragment", "BODY"), "confirm")
+  assert.equal(actionFor(enter, "fragment"), "confirm")
+})
+test("typing z in a text field is typing, but the chords still work there", () => {
+  assert.equal(actionFor({ key: "z", metaKey: false, ctrlKey: false }, "unknown", "INPUT"), null)
+  assert.equal(actionFor({ key: "ArrowRight", metaKey: true, ctrlKey: false }, "unknown", "INPUT"), "skip")
+  assert.equal(actionFor({ key: ".", metaKey: false, ctrlKey: true }, "unknown", "TEXTAREA"), "not_guest")
+})

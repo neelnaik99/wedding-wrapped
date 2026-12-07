@@ -36,16 +36,24 @@ export function visible(
   return out
 }
 
-/** Keyboard map — same chords as the namer drawer, plus plain `z` for undo. */
+/**
+ * Keyboard map — same chords as the namer drawer, plus plain `z` for undo.
+ *
+ * `targetTag` is the tag of the focused element. Enter on a button or link activates that
+ * control, and plain keys typed into a field are typing; only the ⌘/Ctrl chords work everywhere.
+ */
 export function actionFor(
   e: { key: string; metaKey: boolean; ctrlKey: boolean },
-  kind: NamingCandidate["kind"]
+  kind: NamingCandidate["kind"],
+  targetTag = ""
 ): Action | null {
   const mod = e.metaKey || e.ctrlKey
-  if (e.key === "Enter" && !mod) return "confirm"
   if (e.key === "ArrowRight" && mod) return "skip"
   if (e.key === "." && mod) return kind === "missing_guest" ? null : "not_guest"
-  if (e.key.toLowerCase() === "z" && !mod) return "undo"
+  if (mod) return null
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(targetTag)
+  if (e.key === "Enter") return typing || /^(BUTTON|A)$/.test(targetTag) ? null : "confirm"
+  if (e.key.toLowerCase() === "z") return typing ? null : "undo"
   return null
 }
 

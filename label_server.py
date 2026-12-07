@@ -704,6 +704,18 @@ td img{{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
                 return self._json(dict(ok=False, msg="kind must be fragment or unknown, cid an integer"), 400)
             with lock: naming_queue.add_skip(SKIPS, int(body["cid"]), body["kind"], body.get("against"))
             return self._json(dict(ok=True))
+        if u.path == "/api/naming_label":   # {cid, label} or {cid, same_as} — only ever names a cluster that has no label
+            with lock:
+                new, why = naming_queue.plan_write(load_labels(), int(body["cid"]), body.get("label"), body.get("same_as"))
+                if new is None: return self._json(dict(ok=False, msg=why), 409)
+                set_label(int(body["cid"]), new)
+            return self._json(dict(ok=True, label=new))
+        if u.path == "/api/naming_unlabel":   # {cid, expect} — takes back exactly what #/name wrote, nothing else
+            with lock:
+                if not naming_queue.can_undo(load_labels(), int(body["cid"]), body.get("expect")):
+                    return self._json(dict(ok=False, msg=f"cluster #{body['cid']} was changed somewhere else, so it was left as it is"), 409)
+                set_label(int(body["cid"]), None)
+            return self._json(dict(ok=True))
         if u.path == "/api/undo":
             with lock:
                 lines = HIST.read_text().splitlines() if HIST.exists() else []

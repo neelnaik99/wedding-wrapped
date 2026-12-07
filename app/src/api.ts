@@ -252,6 +252,17 @@ async function getJSON<T>(url: string): Promise<T> {
   if (!r.ok) throw new Error(`${r.status} ${r.statusText} — ${url}`)
   return (await r.json()) as T
 }
+/** Like postJSON, but a 409 is an answer ({ok:false, msg}), not an error. */
+async function postSoft<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (!r.ok && r.status !== 409) throw new Error(`${r.status} ${r.statusText} — ${url}`)
+  return (await r.json()) as T
+}
+
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, {
     method: "POST",
@@ -288,6 +299,12 @@ export const api = {
   namingQueue: () => getJSON<NamingQueue>("/api/naming_queue"),
   namingSkip: (body: { cid: number; kind: "fragment" | "unknown"; against?: string | null }) =>
     postJSON<{ ok: boolean }>("/api/naming_skip", body),
+  /** Names a cluster only if it has no label yet; a refusal comes back as {ok:false, msg}. */
+  namingLabel: (body: { cid: number; label?: Label; same_as?: number }) =>
+    postSoft<{ ok: boolean; label?: Label; msg?: string }>("/api/naming_label", body),
+  /** Clears a cluster only if its label is still exactly `expect`. */
+  namingUnlabel: (body: { cid: number; expect: Label }) =>
+    postSoft<{ ok: boolean; msg?: string }>("/api/naming_unlabel", body),
   undo: () => postJSON<{ ok: boolean; cid?: number; restored?: Label | null; msg?: string }>("/api/undo", {}),
   importCsv: (csv: string) => postJSON<{ ok: boolean; n: number }>("/api/import", { csv }),
 }

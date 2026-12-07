@@ -18,18 +18,19 @@ const FILTERS: { id: Filter; label: string }[] = [
 /**
  * `#/name` — the guided naming flow. One candidate per screen, in the order the server
  * ranked them (naming_queue.py): likely fragments of named people, then guest-list people
- * with no cluster, then unknown clusters. Every answer is a person's action; label writes go
- * through the store (history + undo), and "different person" / "skip" go to the skips file.
+ * with no cluster, then unknown clusters. Every answer is a person's action. Label writes go
+ * through /api/naming_label, which only names a cluster that has no label, and Z takes back
+ * only what this page wrote. "Different person" / "skip" go to the skips file.
  */
 export default function NameFlowView() {
-  const { rows, guests, usedBy, saveLabel, undo, toast } = useStore()
+  const { guests, usedBy, refresh, toast } = useStore()
   const [queue, setQueue] = useState<NamingQueue | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>("all")
   /** candidate key → photos it unlocked (0 for a skip / not-a-guest), in the order answered */
   const [done, setDone] = useState<Map<string, number>>(new Map())
   /** answers that wrote a label, newest last — what `z` can take back */
-  const [undoable, setUndoable] = useState<{ key: string; cid: number; newGuest: boolean }[]>([])
+  const [undoable, setUndoable] = useState<{ key: string; cid: number; newGuest: boolean; wrote: Label }[]>([])
   /** missing guest: which nearby cluster is selected */
   const [pick, setPick] = useState<number | null>(null)
 
@@ -61,35 +62,56 @@ export default function NameFlowView() {
   useEffect(() => setPick(cur?.kind === "missing_guest" ? (cur.near[0]?.cid ?? null) : null), [cur])
 
   /** `wrote` is the cluster a label was written to (and whether that added a guest), or null for a skip. */
-  const finish = useCallback((c: NamingCandidate, unlocked: number, wrote: { cid: number; newGuest: boolean } | null) => {
+  const finish = useCallback((c: NamingCandidate, unlocked: number, wrote: { cid: number; newGuest: boolean; wrote: Label } | null) => {
     const key = keyOf(c)
     setDone((d) => new Map(d).set(key, unlocked))
     if (wrote) setUndoable((u) => u.concat([{ key, ...wrote }]))
   }, [])
 
-  const labelOf = useCallback((cid: number): Label | undefined => rows.find((r) => r.cid === cid)?.label, [rows])
+  /**
+   * Write a label through the safe endpoint. Returns the label as stored, or null. A refusal
+   * means the cluster was labeled somewhere else since this page loaded: say so, leave the
+   * label alone, and drop the candidate from this session.
+   */
+  const write = useCallback(
+    async (c: NamingCandidate, body: { cid: number; label?: Label; same_as?: number }): Promise<Label | null> => {
+      try {
+        const r = await api.namingLabel(body)
+        if (r.ok && r.label) {
+          void refresh()
+          return r.label
+        }
+        finish(c, 0, null)
+        toast(`Not saved: ${r.msg ?? "the server refused"}. Nothing was changed.`)
+      } catch (e) {
+        toast(`Save failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      return null
+    },
+    [refresh, finish, toast]
+  )
 
   // ---- the answers ----
   const confirmFragment = useCallback(
     async (c: Extract<NamingCandidate, { kind: "fragment" }>) => {
-      // same rule as the namer drawer: merging into a labeled cluster copies its label
-      const tgt = labelOf(c.target)
-      const l: Label = tgt && tgt.status === "labeled" ? { ...tgt } : { status: "merged", merge_into: c.target }
-      if (await saveLabel(c.cid, l)) {
-        finish(c, c.photos_unlocked, { cid: c.cid, newGuest: false })
+      // the server copies the named cluster's label, same as the namer drawer's merge
+      const l = await write(c, { cid: c.cid, same_as: c.target })
+      if (l) {
+        finish(c, c.photos_unlocked, { cid: c.cid, newGuest: false, wrote: l })
         toast(`#${c.cid} is ${c.name} — ${c.photos_unlocked} photos added. Z to undo.`)
       }
     },
-    [labelOf, saveLabel, finish, toast]
+    [write, finish, toast]
   )
   const assign = useCallback(
     async (c: NamingCandidate, cid: number, label: Label, unlocked: number) => {
-      if (await saveLabel(cid, label)) {
-        finish(c, unlocked, { cid, newGuest: true })
+      const l = await write(c, { cid, label })
+      if (l) {
+        finish(c, unlocked, { cid, newGuest: true, wrote: l })
         toast(`#${cid} named ${label.name} — ${unlocked} photos unlocked. Z to undo.`)
       }
     },
-    [saveLabel, finish, toast]
+    [write, finish, toast]
   )
   const skip = useCallback(
     async (c: NamingCandidate) => {
@@ -116,27 +138,39 @@ export default function NameFlowView() {
   const notGuest = useCallback(
     async (c: NamingCandidate) => {
       if (c.kind === "missing_guest") return
-      if (await saveLabel(c.cid, { status: "not_guest" })) {
-        finish(c, 0, { cid: c.cid, newGuest: false })
+      const l = await write(c, { cid: c.cid, label: { status: "not_guest" } })
+      if (l) {
+        finish(c, 0, { cid: c.cid, newGuest: false, wrote: l })
         toast(`#${c.cid} marked not a guest. Z to undo.`)
       }
     },
-    [saveLabel, finish, toast]
+    [write, finish, toast]
   )
+  /** Takes back the newest answer this page wrote — that cluster only, and only if nobody changed it since. */
   const undoLast = useCallback(async () => {
-    const k = undoable[undoable.length - 1]?.key
-    if (!k) {
+    const last = undoable[undoable.length - 1]
+    if (!last) {
       toast("Nothing to undo in this session")
       return
     }
-    await undo() // reverts the newest label change (server-side history)
-    setUndoable((u) => u.slice(0, -1))
-    setDone((d) => {
-      const n = new Map(d)
-      n.delete(k)
-      return n
-    })
-  }, [undoable, undo, toast])
+    try {
+      const r = await api.namingUnlabel({ cid: last.cid, expect: last.wrote })
+      setUndoable((u) => u.filter((x) => x !== last))
+      if (!r.ok) {
+        toast(`Not undone: ${r.msg ?? "the server refused"}.`)
+        return
+      }
+      setDone((d) => {
+        const n = new Map(d)
+        n.delete(last.key)
+        return n
+      })
+      void refresh()
+      toast(`Undone: #${last.cid} has no label again.`)
+    } catch (e) {
+      toast(`Undo failed: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }, [undoable, refresh, toast])
 
   const confirm = useCallback(
     (c: NamingCandidate) => {
@@ -151,15 +185,13 @@ export default function NameFlowView() {
     [confirmFragment, assign, pick, guests]
   )
 
-  // Keyboard. Keys typed into the guest search box stay there, except the ⌘/Ctrl chords.
+  // Keyboard. Keys typed into the guest search box stay there, and Enter on a focused button
+  // presses that button; only the ⌘/Ctrl chords work everywhere (see actionFor).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (!cur) return
-      const a: Action | null = actionFor(e, cur.kind)
+      if (!cur || e.repeat) return
+      const a: Action | null = actionFor(e, cur.kind, (e.target as HTMLElement | null)?.tagName ?? "")
       if (!a) return
-      const t = e.target as HTMLElement | null
-      const typing = !!t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)
-      if (typing && (a === "undo" || a === "confirm")) return
       e.preventDefault()
       if (a === "confirm") confirm(cur)
       else if (a === "skip") void skip(cur)

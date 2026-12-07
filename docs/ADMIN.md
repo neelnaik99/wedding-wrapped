@@ -77,11 +77,13 @@ with unnamed members of those co-stars' Households.
 | `Enter` | confirm (fragment, missing guest) or assign the highlighted guest (unknown) |
 | `⌘→` / `Ctrl+→` | Different person / None of these / Skip |
 | `⌘.` / `Ctrl+.` | not a guest |
-| `Z` | undo the last name you gave in this session |
+| `Z` | take back the last answer this page wrote, in this session. It clears that one cluster only, and refuses if the label was changed anywhere else since |
 
 What gets written:
-- A name, a merge and "not a guest" go to `data/labels.json` through the same path as the
-  namer drawer, so history, undo and backups all apply.
+- A name, a merge and "not a guest" go to `data/labels.json` through `set_label`, the same
+  writer as the namer drawer, so history and backups apply. This page only ever names a
+  cluster that has no label. If the cluster was labeled somewhere else after the page
+  loaded, the answer is refused with a message and nothing changes.
 - "Different person" and "Skip" go to `data/naming_skips.json` so they don't come back. A
   cluster you marked "Different person" returns as an unknown person the next time the page
   loads. Delete the file to reset every skip. "None of these" lasts for the session only.

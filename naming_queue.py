@@ -45,6 +45,44 @@ def person_keys(labels):
     return out
 
 
+def resolve_labeled(labels, cid):
+    """The cluster whose label is the real one for `cid`: itself when labeled, the end of its
+    merge chain when merged, None for anything else (unlabeled, not a guest, dangling, cyclic)."""
+    cid, hops = str(cid), 0
+    while labels.get(cid, {}).get("status") == "merged" and hops < 10:
+        cid = str(labels[cid].get("merge_into")); hops += 1
+    return int(cid) if labels.get(cid, {}).get("status") == "labeled" else None
+
+
+def plan_write(labels, cid, label=None, same_as=None):
+    """What the naming flow may write for `cid`: (label, None) or (None, why not).
+
+    The flow only ever names clusters that have no label at all, so it can never overwrite a
+    name given elsewhere while the page was open. `same_as` (a fragment confirm) copies the
+    label of the named person, resolved through any merge pointers, so builders union the
+    two clusters by guest id.
+    """
+    if str(cid) in labels:
+        return None, f"cluster #{cid} already has a label"
+    if same_as is not None:
+        tgt = resolve_labeled(labels, same_as)
+        if tgt is None:
+            return None, f"cluster #{same_as} is not a named person"
+        return dict(labels[str(tgt)]), None
+    if isinstance(label, dict):
+        if label.get("status") == "not_guest":
+            return dict(status="not_guest"), None
+        if label.get("status") == "labeled" and str(label.get("name") or "").strip():
+            return dict(label), None
+    return None, "a label must be a name or not-a-guest"
+
+
+def can_undo(labels, cid, expect):
+    """True when `cid` still carries exactly the label this flow wrote — the only case its
+    undo may clear. Anything else means the label changed elsewhere and must be left alone."""
+    return str(cid) in labels and labels[str(cid)] == expect
+
+
 def centroids(faces, min_photos=MIN_PHOTOS):
     """Unit-length mean embedding per cluster with at least `min_photos` distinct photos."""
     out = {}
@@ -90,28 +128,53 @@ def photos_unlocked(pp):
     return {int(c): int(n) for c, n in ok.groupby("cluster_id").photo_id.nunique().items()}
 
 
+class FaceIndex:
+    """Who is in which photo, built once so the queue never rescans the faces table."""
+
+    def __init__(self, faces):
+        self.photos_of, self.clusters_in, self.events = {}, {}, {}
+        has_gallery = "gallery" in faces.columns
+        galleries = faces.gallery.values if has_gallery else [None] * len(faces)
+        seen = set()
+        for cid, pid, gal in zip(faces.cluster_id.values, faces.photo_id.values, galleries):
+            cid = int(cid)
+            if (cid, pid) in seen:
+                continue
+            seen.add((cid, pid))
+            self.photos_of.setdefault(cid, set()).add(pid)
+            self.clusters_in.setdefault(pid, set()).add(cid)
+            if has_gallery:
+                ev = self.events.setdefault(cid, {}); ev[str(gal)] = ev.get(str(gal), 0) + 1
+
+
+def _index(faces):
+    return faces if isinstance(faces, FaceIndex) else FaceIndex(faces)
+
+
 def costars(faces, cid, keys, names, top=MAX_COSTARS):
     """Named people photographed with `cid`: [{person, name, cid, n}], most shared photos first.
 
     A person's clusters are summed by distinct photo; unnamed clusters are left out.
+    `faces` is the faces table or a FaceIndex of it.
     """
-    mine = set(faces[faces.cluster_id == cid].photo_id)
-    co = faces[faces.photo_id.isin(mine) & faces.cluster_id.isin(list(keys)) & (faces.cluster_id != cid)]
-    if not len(co):
-        return []
-    co = co.assign(person=co.cluster_id.map(keys))
-    out = []
-    for person, g in co.groupby("person"):
-        rep = int(g.groupby("cluster_id").photo_id.nunique().sort_values(ascending=False).index[0])
-        out.append(dict(person=person, name=names.get(person, ""), cid=rep, n=int(g.photo_id.nunique())))
+    idx = _index(faces)
+    photos, per_cluster = {}, {}   # person -> shared photos; person -> {cluster: shared photos}
+    for pid in idx.photos_of.get(cid, ()):
+        for c in idx.clusters_in[pid]:
+            if c == cid or c not in keys:
+                continue
+            photos.setdefault(keys[c], set()).add(pid)
+            pc = per_cluster.setdefault(keys[c], {}); pc[c] = pc.get(c, 0) + 1
+    out = [dict(person=person, name=names.get(person, ""),
+                cid=min(per_cluster[person], key=lambda c: (-per_cluster[person][c], c)), n=len(ph))
+           for person, ph in photos.items()]
     out.sort(key=lambda c: (-c["n"], c["person"]))
     return out[:top]
 
 
 def events_of(faces, cid):
     """Distinct photos per gallery for one cluster."""
-    mine = faces[faces.cluster_id == cid]
-    return {str(g): int(n) for g, n in mine.groupby("gallery").photo_id.nunique().items()}
+    return dict(_index(faces).events.get(cid, {}))
 
 
 def household_key(guest):
@@ -150,10 +213,14 @@ def missing_guests(guests, labels):
 
 def clusters_near(faces, named_cids, open_cids, top=5):
     """Open clusters ranked by distinct photos shared with any of `named_cids`: [{cid, n}]."""
-    theirs = set(faces[faces.cluster_id.isin(list(named_cids))].photo_id)
-    near = faces[faces.photo_id.isin(theirs) & faces.cluster_id.isin(list(open_cids))]
-    counts = near.groupby("cluster_id").photo_id.nunique()
-    ranked = sorted(((int(c), int(n)) for c, n in counts.items()), key=lambda t: (-t[1], t[0]))
+    idx = _index(faces)
+    theirs = set().union(*(idx.photos_of.get(int(c), set()) for c in named_cids)) if named_cids else set()
+    counts = {}
+    for pid in theirs:
+        for c in idx.clusters_in[pid]:
+            if c in open_cids:
+                counts[c] = counts.get(c, 0) + 1
+    ranked = sorted(counts.items(), key=lambda t: (-t[1], t[0]))
     return [dict(cid=c, n=n) for c, n in ranked[:top]]
 
 
@@ -206,7 +273,9 @@ def build_queue(faces, pp, labels, guests, exclude, skips):
     faces: cluster_id, photo_id, gallery, emb. pp: cluster_id, photo_id, role, blink.
     A cluster with any label (named, merged, not a guest) or in `exclude` is never offered.
     """
-    keys = person_keys(labels)
+    exclude = {int(c) for c in exclude}
+    # an excluded cluster is nobody: never a merge target, a co-star or a Household anchor
+    keys = {c: k for c, k in person_keys(labels).items() if c not in exclude}
     names = {}
     for cid, person in keys.items():
         names.setdefault(person, labels.get(str(cid), {}).get("name") or "")
@@ -215,7 +284,8 @@ def build_queue(faces, pp, labels, guests, exclude, skips):
             names[keys[int(cid)]] = l["name"]
 
     labeled = {int(c) for c in labels}
-    open_cids = {int(c) for c in faces.cluster_id.unique()} - labeled - {int(c) for c in exclude}
+    open_cids = {int(c) for c in faces.cluster_id.unique()} - labeled - exclude
+    idx = FaceIndex(faces)
     unlocked = photos_unlocked(pp)
     gone = {int(c) for c, s in skips.items() if s.get("kind") == "unknown"}
 
@@ -224,9 +294,13 @@ def build_queue(faces, pp, labels, guests, exclude, skips):
              if c in open_cids and c not in gone
              and not (skips.get(str(c), {}).get("kind") == "fragment" and skips[str(c)].get("against") == f["person"])}
 
+    # the closest cluster may be a merge pointer: the target is the cluster that holds the label
+    frags = {c: dict(f, target=t) for c, f in frags.items()
+             if (t := resolve_labeled(labels, f["target"])) is not None}
+
     def evidence(cid):
-        return dict(cid=cid, photos_unlocked=unlocked.get(cid, 0), events=events_of(faces, cid),
-                    costars=costars(faces, cid, keys, names))
+        return dict(cid=cid, photos_unlocked=unlocked.get(cid, 0), events=events_of(idx, cid),
+                    costars=costars(idx, cid, keys, names))
 
     cands = []
     for cid, f in frags.items():
@@ -234,7 +308,7 @@ def build_queue(faces, pp, labels, guests, exclude, skips):
                           target=f["target"], sim=round(f["sim"], 3), runner_up=round(f["runner_up"], 3)))
     for m in missing_guests(guests, labels):
         near = [dict(n, photos_unlocked=unlocked.get(n["cid"], 0))
-                for n in clusters_near(faces, m["named_cids"], open_cids - gone)]
+                for n in clusters_near(idx, [c for c in m["named_cids"] if c not in exclude], open_cids - gone)]
         if near:
             cands.append(dict(kind="missing_guest", **m, near=near, photos_unlocked=near[0]["photos_unlocked"]))
     for cid in open_cids - set(frags) - gone:
