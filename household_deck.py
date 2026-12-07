@@ -6,7 +6,8 @@ under `site_guest/<guest_token>/`. This module bundles a Household's members int
 
   index.html        copy of app/bundle.html (the Deck loads ./household.json)
   household.json    {title, couple, members: [{cid, first, light, wrapped}], summary, face_src,
-                     mode?: "light" (solo light guest only)}
+                     mode?: "light" (solo light guest only) | "highlights" (no named member),
+                     highlights?: [{key, title, note, photos: [{s, l}]}], cover? (highlights mode)}
   pool-<cid>.json   each member's all-photos pool, stripped and tagged like the shots
   faces/<cid>.jpg   this Household's crop of every non-member face the Deck shows
 
@@ -135,13 +136,26 @@ def _localize_faces(out_members, hh_ids, couple, face_pick):
     return {str(c): pid for c, pid in sorted(src.items()) if pid}
 
 
-def build_household_json(members, by_photo, couple, title=None, photos=None, stats=None, face_pick=None):
+def highlights_only_json(title, highlights, couple, dates, gallery_link):
+    """household.json for a Household with no named member: the cover and Event highlights only
+    (ADR 0003). `highlights` is event_highlights.site_payload (deck-relative urls); the cover's
+    hero is the first photo of the first event."""
+    hl = _reroot_tree(highlights)
+    return dict(title=title, couple=list(COUPLE_IDS), members=[], summary={}, face_src={},
+                mode="highlights", highlights=hl,
+                cover=dict(hero=hl[0]["photos"][0]["l"], couple=couple, dates=dates, gallery_link=gallery_link))
+
+
+def build_household_json(members, by_photo, couple, title=None, photos=None, stats=None, face_pick=None,
+                         highlights=None):
     """household.json for one Household.
 
     members: [{cid, first, light, wrapped, ids?}] in display order; `ids` is the member's cluster
     plus merged fragments (default {cid}). couple: the couple's cluster ids incl. fragments.
     photos: frame with photo_id, gallery, t (default: build_wrapped's photos). stats: optional dict
     that receives the number of photos the rule removed under "removed".
+    highlights: event_highlights.site_payload — the couple's hand-picked photos per event,
+    carried on every Deck (the one photo-rule exception, ADR 0003).
     """
     hh_ids = set().union(*(_ids(m) for m in members)) if members else set()
     out_members, removed = [], 0
@@ -169,7 +183,9 @@ def build_household_json(members, by_photo, couple, title=None, photos=None, sta
                couple=list(COUPLE_IDS), members=out_members,
                summary=_summary(members, by_photo, photos), face_src=face_src)
     if len(out_members) == 1 and out_members[0]["light"]:
-        out["mode"] = "light"      # a light guest alone in their Household: Cover + couple picks + own gallery
+        out["mode"] = "light"      # a light guest alone in their Household: Cover + Event highlights + own gallery
+    if highlights:
+        out["highlights"] = _reroot_tree(highlights)
     return out
 
 

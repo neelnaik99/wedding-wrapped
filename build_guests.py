@@ -10,13 +10,16 @@ unguessable token URL, plus a neutral landing page. Output tree (default site_gu
     h/<token>/index.html      one Deck per Household (app bundle; loads ./household.json)
     h/<token>/household.json  every member's wrapped dict, rule-stripped + who-tagged (household_deck.py)
     h/<token>/pool-<cid>.json each member's all-photos pool, same treatment
+                              (a Household with no named member gets household.json with
+                               mode "highlights": the cover + Event highlights, ADR 0003)
     img/{l,s}/..., img/face_*.jpg   shared images (only what pages reference)
 
 Also writes (all gitignored):
   data/tokens.json         stable guest_id -> token map (read-if-exists; links never break)
   data/send_manifest.json  per-guest {name, guest_id, token, url, email, party, n_photos, hub_url}
                            (hub_url = the guest's Household Deck, set for every guest)
-  data/households.json     per-household {key, token, url, title, members}
+  data/households.json     per-household {key, token, url, title, members, mode}
+                           (mode "highlights" = no named member: cover + Event highlights only)
 
 Usage: python build_guests.py [--site site_guest] [--base-url https://<project>.pages.dev] [--check] [--only CID]
                               [--guests ~/Downloads/guest-list.csv]   (envelope names → Deck titles)
@@ -24,6 +27,7 @@ Usage: python build_guests.py [--site site_guest] [--base-url https://<project>.
 import argparse, csv, json, os, re, secrets, shutil, sys, time
 from pathlib import Path
 import build_wrapped
+import event_highlights
 import household
 import household_deck
 import photo_rule
@@ -106,7 +110,7 @@ class HouseholdFaces:
 
 
 def build_household_decks(site, manifest, tokens, base_url, by_photo, ids_of, couple, envelopes,
-                          photos=None, bundle_html=BUNDLE, stats=None, faces=None):
+                          photos=None, bundle_html=BUNDLE, stats=None, faces=None, highlights=None):
     """One Deck per Household, one-person Households included (ADR 0002).
 
     Reads each member's site/<token>/{wrapped,pool}.json (the curation output), writes
@@ -114,7 +118,9 @@ def build_household_decks(site, manifest, tokens, base_url, by_photo, ids_of, co
     Mints `hh:<key>` into `tokens` only when missing (never re-mints); the caller persists them.
     ids_of: cid -> that guest's cluster ids incl. merged fragments. envelopes: {hh_key: name}.
     faces: a HouseholdFaces for non-member face crops (None → those faces are null).
-    Returns [{key, token, url, title, hero, members: [guest tokens], ids}] (ids = Household cids).
+    highlights: event_highlights.site_payload, written into every household.json.
+    Returns [{key, token, url, title, hero, members: [guest tokens], ids, mode}] (ids = Household
+    cids; mode = "full" | "light").
     """
     site = Path(site)
     decks = []
@@ -128,7 +134,7 @@ def build_household_decks(site, manifest, tokens, base_url, by_photo, ids_of, co
                                 ids=set(ids_of.get(m["cluster"], {m["cluster"]}))))
         hh = household_deck.build_household_json(
             members, by_photo, couple, title=household_deck.deck_title(envelopes.get(key, ""), [m["first"] for m in rows]),
-            photos=photos, stats=stats, face_pick=faces.pick if faces else None)
+            photos=photos, stats=stats, face_pick=faces.pick if faces else None, highlights=highlights)
         hh_ids = set().union(*(mm["ids"] for mm in members))
         pools = {}
         for m, row in zip(members, rows):
@@ -142,8 +148,35 @@ def build_household_decks(site, manifest, tokens, base_url, by_photo, ids_of, co
         for m in rows: m["hub_url"] = url
         decks.append(dict(key=key, token=tok, url=url, title=hh["title"],
                           hero=hh["members"][0]["wrapped"].get("hero") or "",
-                          members=[m["token"] for m in rows],
+                          members=[m["token"] for m in rows], mode=hh.get("mode", "full"),
                           ids=sorted(set().union(*(mm["ids"] for mm in members)))))
+    return decks
+
+
+def build_highlights_only_decks(site, guest_rows, manifest, tokens, base_url, envelopes, highlights, cover,
+                                bundle_html=BUNDLE):
+    """A Deck of the cover + Event highlights for every attending guest-list Household with no
+    named member (ADR 0003). Nothing is built while no Event highlights are published.
+
+    guest_rows: guest-list CSV rows in file order (row index = guest_id). A Household is skipped
+    when its key already has a Deck, or when any of its rows is a guest in the manifest (a
+    no-party guest whose label is spelled differently from the guest list keys differently).
+    cover: {couple, dates, gallery_link}. Mints `hh:<key>` only when missing.
+    Returns [{key, token, url, title, hero, members: [], ids: [], mode: "highlights"}]."""
+    if not highlights:
+        return []
+    have = set(household.households(manifest))
+    named = {m.get("guest_id") for m in manifest if m.get("guest_id") is not None}
+    decks = []
+    for key, hh in sorted(household.attending_households(guest_rows).items()):
+        if key in have or named & set(hh["ids"]):
+            continue
+        tok = _mint(tokens, f"hh:{key}")
+        doc = household_deck.highlights_only_json(
+            household_deck.deck_title(envelopes.get(key, ""), hh["firsts"]), highlights, **cover)
+        household_deck.write_household(Path(site) / household.HUB_DIR / tok, doc, bundle_html)
+        decks.append(dict(key=key, token=tok, url=_deck_url(base_url, tok), title=doc["title"],
+                          hero=doc["cover"]["hero"], members=[], ids=[], mode="highlights"))
     return decks
 
 
@@ -157,14 +190,41 @@ def everyone_page(site, decks, tokens, base_url):
     return dict(token=tok, url=_deck_url(base_url, tok))
 
 
-def guest_envelopes(path):
-    """{hh_key: envelope name} from the guest CSV; {} (with a warning) when the file is missing."""
+def load_highlights(gallery_of, cache_dir, path=event_highlights.PATH):
+    """The Event highlights picks, validated for a build: every photo is in the library, under
+    its own event, and its image is in cache/. Raises ValueError naming the photo otherwise —
+    the build stops before it writes a page."""
+    doc = event_highlights.normalise(event_highlights.load(path), gallery_of)
+    for e in doc["events"]:
+        for pid in e["photos"]:
+            if not (Path(cache_dir) / pid).is_file():
+                raise ValueError(f"{pid} (event {e['key']}) has no image in cache/")
+    return doc
+
+
+def emit_site_img(site, pid, side, subdir):
+    """Write one size of a photo into the shared img tree (once) and return its deck-relative url."""
+    from PIL import Image
+    dst = Path(site) / "img" / subdir / pid; dst.parent.mkdir(parents=True, exist_ok=True)
+    if not dst.exists():
+        im = Image.open(HERE / "cache" / pid); im.thumbnail((side, side), Image.LANCZOS); im.save(dst, quality=82, optimize=True)
+    return f"../img/{subdir}/{pid}"
+
+
+def guest_rows(path):
+    """Guest-list CSV rows in file order; [] (with a warning) when the file is missing."""
     p = Path(os.path.expanduser(path))
     if not p.exists():
-        print(f"WARNING: guest list {p} not found — Deck titles fall back to first names (pass --guests)")
-        return {}
+        print(f"WARNING: guest list {p} not found — Deck titles fall back to first names and no "
+              f"highlights-only Decks are built (pass --guests)")
+        return []
     with open(p, newline="") as f:
-        return household.envelope_names(csv.DictReader(f))
+        return list(csv.DictReader(f))
+
+
+def guest_envelopes(path):
+    """{hh_key: envelope name} from the guest CSV; {} (with a warning) when the file is missing."""
+    return household.envelope_names(guest_rows(path))
 
 
 def main():
@@ -190,6 +250,15 @@ def main():
     import pandas as pd
     pp = pd.read_parquet(D / "photo_people.parquet")
     photos_per = pp.groupby("cluster_id").photo_id.nunique().to_dict()
+    # Event highlights (ADR 0003): validate the couple's picks before any page is written
+    _lib = pd.read_parquet(D / "photos.parquet")
+    try:
+        hl_doc = load_highlights(dict(zip(_lib.photo_id, _lib.gallery)), HERE / "cache")
+    except ValueError as e:
+        sys.exit(f"BUILD FAIL: Event highlights: {e} — fix it in #/event-highlights (or data/event_highlights.json)")
+    hl_ids = event_highlights.photo_ids(hl_doc)
+    print(f"Event highlights: {len(hl_ids)} photo(s) across {len(hl_doc['events'])} event(s)"
+          + ("" if hl_ids else " — none published, so no highlights section and no highlights-only Decks"))
 
     # one deck per guest: dedupe labeled clusters by guest_id (largest cluster wins)
     people = {}
@@ -267,11 +336,7 @@ def main():
         from PIL import Image
         photos_df = pd.read_parquet(D / "photos.parquet")
         pgal = photos_df.set_index("photo_id")
-        def emit_img(pid, side, subdir):
-            dst = site / "img" / subdir / pid; dst.parent.mkdir(parents=True, exist_ok=True)
-            if not dst.exists():
-                im = Image.open(HERE / "cache" / pid); im.thumbnail((side, side), Image.LANCZOS); im.save(dst, quality=82, optimize=True)
-            return f"../img/{subdir}/{pid}"
+        def emit_img(pid, side, subdir): return emit_site_img(site, pid, side, subdir)
         # stale cleanup: the map now lives inside the deck (#/map), so every standalone explorer
         # dir is dead — the old group-level ones (g+10) and the per-member ones (x+10) alike.
         import re as _re, shutil as _sh
@@ -460,9 +525,21 @@ def main():
     face_rows = pd.read_parquet(D / "faces.parquet").merge(
         pd.read_parquet(D / "clusters.parquet")[["face_id", "cluster_id"]], on="face_id")
     hh_faces = HouseholdFaces(face_rows, by_photo, any_ids)
+    csv_rows = guest_rows(a.guests)
+    envelopes = household.envelope_names(csv_rows)
+    hl_payload = event_highlights.site_payload(hl_doc, lambda pid, side, sub: emit_site_img(site, pid, side, sub))
     decks = build_household_decks(site, manifest, tokens, a.base_url, by_photo, ids_of, couple,
-                                  guest_envelopes(a.guests), photos=build_wrapped.load_ctx()["photos"], stats=rule,
-                                  faces=hh_faces)
+                                  envelopes, photos=build_wrapped.load_ctx()["photos"], stats=rule,
+                                  faces=hh_faces, highlights=hl_payload)
+    # every attending Household with no named member: a Deck of the cover + Event highlights
+    hl_only = []
+    if hl_payload and csv_rows and manifest:
+        w0 = json.loads((site / manifest[0]["token"] / "wrapped.json").read_text())
+        hl_only = build_highlights_only_decks(
+            site, csv_rows, manifest, tokens, a.base_url, envelopes, hl_payload,
+            dict(couple=w0.get("couple", ""), dates=w0.get("dates", ""), gallery_link=w0.get("gallery_link", "")))
+    decks += hl_only
+    print(f"{len(hl_only)} highlights-only Deck(s) (attending Households with no named member)")
     everyone = everyone_page(site, decks, tokens, a.base_url)
     TOKENS.write_text(json.dumps(tokens, indent=1))
     (D / "everyone_hub.json").write_text(json.dumps(everyone))
@@ -479,7 +556,7 @@ def main():
           + ", ".join(f"{n}×{k}" for k, n in sorted(sizes.items())) + f"); rule stripped {rule.get('removed', 0)} photo reference(s)")
     # the build fails closed: no Household page may show a photo without a member (or only the couple)
     bad = photo_rule.violations(site, by_photo, {**{d["token"]: set(d["ids"]) for d in decks},
-                                                 everyone["token"]: set()}, couple)
+                                                 everyone["token"]: set()}, couple, highlights=hl_ids)
     bad += photo_rule.leaked_tokens(site, {v for k, v in tokens.items() if not k.startswith("hh:")})
     print(f"{len(bad)} rule violations")
     if bad:

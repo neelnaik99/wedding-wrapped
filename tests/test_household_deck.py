@@ -356,3 +356,127 @@ def test_household_faces_picks_the_best_face_in_a_photo_with_a_member(tmp_path, 
                                          (site / "h" / d["token"] / "faces" / "7.jpg").exists())
     assert got == {1: ("faces/7.jpg", True), 2: (None, False)}
     assert crops == ["W/large-member.jpg"]
+
+
+# --- Event highlights on every Deck, and highlights-only Decks (ADR 0003) ---------------------
+HL = [dict(key="SANGEET", title="Sangeet", note="loud",
+           photos=[dict(s="../img/s/SANGEET/h1.jpg", l="../img/l/SANGEET/h1.jpg")])]
+COVER = dict(couple="Preethi & Neel", dates="April 2026", gallery_link="https://gallery.example")
+
+
+def test_household_json_carries_rerooted_highlights():
+    hh = build_household_json([_member(1, "A", ["W/a.jpg"])], {"W/a.jpg": {1}}, COUPLE,
+                              photos=_photos(["W/a.jpg"]), highlights=HL)
+    assert hh["highlights"][0]["photos"][0] == dict(s="../../img/s/SANGEET/h1.jpg", l="../../img/l/SANGEET/h1.jpg")
+    assert hh["highlights"][0]["title"] == "Sangeet" and HL[0]["photos"][0]["l"].startswith("../img")
+
+
+def test_household_json_has_no_highlights_key_when_none_are_published():
+    for hl in (None, []):
+        hh = build_household_json([_member(1, "A", ["W/a.jpg"])], {"W/a.jpg": {1}}, COUPLE,
+                                  photos=_photos(["W/a.jpg"]), highlights=hl)
+        assert "highlights" not in hh
+
+
+def test_highlights_only_json_shape():
+    from household_deck import highlights_only_json
+    hh = highlights_only_json("The Shahs", HL, **COVER)
+    assert hh["mode"] == "highlights" and hh["members"] == [] and hh["title"] == "The Shahs"
+    assert hh["summary"] == {} and hh["face_src"] == {}
+    assert hh["cover"] == dict(hero="../../img/l/SANGEET/h1.jpg", **COVER)
+    assert hh["highlights"][0]["photos"][0]["s"] == "../../img/s/SANGEET/h1.jpg"
+
+
+def _rows():
+    def row(first, last, party, attending, email=""):
+        return {"first name": first, "last name": last, "party": party, "email": email,
+                "envelope name": "", "wedding": "Attending" if attending else "Declined"}
+    return [row("Asha", "Rao", "Rao", True, "asha@example.com"),      # 0: named (in the manifest)
+            row("Dev", "Shah", "Shah", True, "dev@example.com"),      # 1: attending, nobody named
+            row("Mira", "Shah", "Shah", True),                        # 2
+            row("Ivy", "Iyer", "Iyer", False),                        # 3: not attending
+            row("Solo", "Namedelsewhere", "", True)]                  # 4: named under another spelling
+
+
+def _hl_decks(tmp_path, tokens=None, highlights=HL, manifest=None):
+    from build_guests import build_highlights_only_decks
+    site = tmp_path / "site"; bundle = tmp_path / "bundle.html"; bundle.write_text("bundle")
+    manifest = manifest if manifest is not None else [
+        dict(name="Asha Rao", first="Asha", party="Rao", token="aaa", n_photos=5, guest_id=0, cluster=1),
+        dict(name="Solo N.", first="Solo", party="", token="sss", n_photos=5, guest_id=4, cluster=4)]
+    tokens = {} if tokens is None else tokens
+    decks = build_highlights_only_decks(site, _rows(), manifest, tokens, "https://w.dev",
+                                        {"Shah": "The Shah Family"}, highlights, COVER, bundle_html=bundle)
+    return site, tokens, decks
+
+
+def test_highlights_only_decks_are_built_for_attending_households_with_no_named_member(tmp_path):
+    site, tokens, decks = _hl_decks(tmp_path)
+    assert [d["key"] for d in decks] == ["Shah"]
+    d = decks[0]
+    assert d["mode"] == "highlights" and d["members"] == [] and d["ids"] == [] and d["title"] == "The Shah Family"
+    assert d["token"] == tokens["hh:Shah"] and d["url"] == f"https://w.dev/h/{d['token']}/"
+    hh = json.loads((site / "h" / d["token"] / "household.json").read_text())
+    assert hh["mode"] == "highlights" and (site / "h" / d["token"] / "index.html").read_text() == "bundle"
+    text = (site / "h" / d["token"] / "household.json").read_text()
+    assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text) and "guest_id" not in text
+
+
+def test_household_keeps_its_token_when_it_becomes_highlights_only(tmp_path):
+    _, tokens, decks = _hl_decks(tmp_path, tokens={"hh:Shah": "sentbefore"})
+    assert decks[0]["token"] == "sentbefore" and tokens == {"hh:Shah": "sentbefore"}
+
+
+def test_no_highlights_only_decks_without_published_highlights(tmp_path):
+    site, tokens, decks = _hl_decks(tmp_path, highlights=[])
+    assert decks == [] and tokens == {} and not (site / "h").exists()
+
+
+def test_a_household_with_a_named_member_never_gets_a_second_deck(tmp_path):
+    # row 4 has no party and its label is spelled differently from the guest list ("Solo N."),
+    # so the Household keys differ — the guest_id match is what stops a second Deck
+    _, _, decks = _hl_decks(tmp_path)
+    assert "solo:Solo Namedelsewhere" not in [d["key"] for d in decks]
+
+
+def test_a_title_without_an_envelope_uses_attending_first_names(tmp_path):
+    from build_guests import build_highlights_only_decks
+    bundle = tmp_path / "b.html"; bundle.write_text("b")
+    decks = build_highlights_only_decks(tmp_path / "site", _rows(), [], {}, "", {}, HL, COVER, bundle_html=bundle)
+    assert {d["key"]: d["title"] for d in decks}["Shah"] == "Dev & Mira"
+    assert decks[0]["url"].startswith("/h/")
+
+
+def test_highlights_only_deck_passes_the_photo_rule_only_through_the_exemption(tmp_path):
+    import photo_rule
+    site, _, decks = _hl_decks(tmp_path)
+    hh = {decks[0]["token"]: set()}
+    by_photo = {"SANGEET/h1.jpg": {99}}
+    assert photo_rule.violations(site, by_photo, hh, COUPLE) == [f"{decks[0]['token']}: SANGEET/h1.jpg"]
+    assert photo_rule.violations(site, by_photo, hh, COUPLE, highlights={"SANGEET/h1.jpg"}) == []
+
+
+def test_build_household_decks_reports_mode_and_passes_highlights(tmp_path):
+    from build_guests import build_household_decks
+    site = tmp_path / "site"; bundle = tmp_path / "bundle.html"; bundle.write_text("bundle")
+    _guest_dir(site, "aaa", 1, ["W/a.jpg"])
+    manifest = [dict(name="Asha Rao", first="Asha", party="Rao", token="aaa", n_photos=1, tier="group",
+                     email="", guest_id=0, cluster=1)]
+    decks = build_household_decks(site, manifest, {}, "", {"W/a.jpg": {1}}, ids_of={1: {1}}, couple=COUPLE,
+                                  envelopes={}, photos=_photos(["W/a.jpg"]), bundle_html=bundle, highlights=HL)
+    assert decks[0]["mode"] == "full"
+    hh = json.loads((site / "h" / decks[0]["token"] / "household.json").read_text())
+    assert hh["highlights"][0]["key"] == "SANGEET"
+
+
+def test_build_stops_on_a_highlight_whose_image_is_gone(tmp_path):
+    from build_guests import load_highlights
+    picks = tmp_path / "event_highlights.json"; cache = tmp_path / "cache"; (cache / "SANGEET").mkdir(parents=True)
+    picks.write_text(json.dumps({"events": [{"key": "SANGEET", "photos": ["SANGEET/h1.jpg", "SANGEET/h2.jpg"]}]}))
+    gal = {"SANGEET/h1.jpg": "SANGEET", "SANGEET/h2.jpg": "SANGEET"}
+    (cache / "SANGEET" / "h1.jpg").write_bytes(b"x")
+    with pytest.raises(ValueError, match=r"SANGEET/h2\.jpg \(event SANGEET\) has no image in cache/"):
+        load_highlights(gal, cache, picks)
+    (cache / "SANGEET" / "h2.jpg").write_bytes(b"x")
+    assert [e["key"] for e in load_highlights(gal, cache, picks)["events"]] == ["SANGEET"]
+    assert load_highlights(gal, cache, tmp_path / "none.json") == {"events": []}

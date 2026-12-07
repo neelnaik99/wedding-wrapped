@@ -70,6 +70,28 @@ def envelope_names(rows):
     return out
 
 
+# guest-list columns that hold an RSVP per event (label_server.py reads the same ones)
+ATTEND_COLUMNS = ["grah shanti", "haldi", "mehendi & sangeet", "wedding", "reception"]
+
+
+def attending_households(rows):
+    """Guest-list Households with at least one member attending at least one event.
+
+    rows: guest-list CSV rows in file order. Returns {household_key: {"firsts": first names of
+    the attending members, "ids": row indexes of every member}} — a row index is the guest_id
+    labels carry. Event highlights give each of these Households a Deck (ADR 0003)."""
+    out, attending = {}, set()
+    for i, r in enumerate(rows):
+        first = (r.get("first name") or "").strip()
+        k = hh_key(r.get("party", ""), f'{first} {(r.get("last name") or "").strip()}')
+        slot = out.setdefault(k, {"firsts": [], "ids": []})
+        slot["ids"].append(i)
+        if any((r.get(c) or "").strip().lower().startswith("attending") for c in ATTEND_COLUMNS):
+            attending.add(k)
+            slot["firsts"].append(first)
+    return {k: v for k, v in out.items() if k in attending}
+
+
 def _reroot(url):
     """Rewrite a deck-relative image path for a page one directory deeper.
 

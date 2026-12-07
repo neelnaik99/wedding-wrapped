@@ -134,3 +134,27 @@ def test_root_is_the_login_page(tmp_path):
     assert "If we have that email, your link is on its way." in page
     assert 'href="sms:+15555550123"' in page and "+1-555-555-0123" in page
     assert (tmp_path / "_redirects").read_text().strip() == "/login / 301"
+
+
+# --- attending Households (Event highlights: every attending Household gets a Deck) ---------
+def _row(first, last, party="", **cells):
+    r = {"first name": first, "last name": last, "party": party, "email": "", "envelope name": ""}
+    r.update({k.replace("_", " "): v for k, v in cells.items()})
+    return r
+
+
+def test_attending_households_needs_one_member_attending_one_event():
+    from household import attending_households
+    rows = [_row("Asha", "Rao", "Rao", haldi="Attending"), _row("Kiran", "Rao", "Rao", haldi="Declined"),
+            _row("Dev", "Shah", "Shah", wedding="declined", reception=""),
+            _row("Lily", "Stone", "", **{"mehendi & sangeet": "attending (2)"})]
+    got = attending_households(rows)
+    assert set(got) == {"Rao", "solo:Lily Stone"}
+    assert got["Rao"]["firsts"] == ["Asha"]
+
+
+def test_attending_households_lists_every_members_row_index():
+    from household import attending_households
+    rows = [_row("Asha", "Rao", "Rao", haldi="Attending"), _row("Dev", "Shah", "Shah"),
+            _row("Kiran", "Rao", "Rao")]
+    assert attending_households(rows)["Rao"]["ids"] == [0, 2]
