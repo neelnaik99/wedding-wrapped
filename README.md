@@ -102,6 +102,7 @@ Steps 1–2 are also wrapped as `./run_eda.sh photos/*`.
 ```bash
 # 1. LABEL — start the admin server, name every cluster (works from a phone on the LAN)
 .venv/bin/python label_server.py --min 15        # → http://localhost:8792/#/admin
+open http://localhost:8792/#/name                # then sweep up everyone still unnamed, in impact order
 
 # 2. THRESHOLDS — review each person's curated picks, drag their quality bar
 open http://localhost:8792/highlights
@@ -137,6 +138,7 @@ cd .. && ./deploy_bundle.sh                                              # refre
 | `add_scene_scores.py` | Step 5 — 0-100 score, scene ids, auto thresholds |
 | `relationship_graph.py` | Who-with-whom graph; `build()` reused by the server |
 | `curation.py` | Shared highlight-picking logic (server + builders) |
+| `naming_queue.py` | Ranks who to name next for the `#/name` flow (fragments, missing guests, unknown people) |
 | `label_server.py` | Admin server on :8792 — all APIs + serves the SPA |
 | `app/` | React SPA source (admin views + guest deck); builds to `app/bundle.html` |
 | `build_wrapped.py` | Build one person's deck (`build()` importable) |

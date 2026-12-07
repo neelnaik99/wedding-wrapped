@@ -55,6 +55,54 @@ co-stars, graph nodes, shared-photo boxes, deck lightboxes — right-click (or l
 touch) any face to name/rename that person on the spot, without leaving your current view.
 Saves are optimistic with a toast + Undo.
 
+## `#/name` — naming flow
+
+A guided queue for everyone who has photos but no name. One person per screen, in the order
+that unlocks the most photos. It ignores `--min`: any cluster with 3+ photos can appear.
+
+The queue has three kinds of candidate, worked in this order:
+
+| Kind | What it is | What you do |
+|---|---|---|
+| Fragment | An unnamed cluster that is very probably a person you already named (haldi paste, profile, sunglasses) | "This is {name}" or "Different person" |
+| Missing guest | Someone on the guest list, marked attending, with no photos yet, whose Household has a named member. Shows the unnamed people photographed with that Household. | Pick the right face, or "None of these" |
+| Unknown | An unnamed cluster with 3+ photos where the person is not in the background | Pick a guest, "Not a guest", or "Skip" |
+
+Each screen shows the evidence: face crops, full photos with the face boxed, events, and the
+named people they were photographed with. For an unknown person, the guest suggestions start
+with unnamed members of those co-stars' Households.
+
+| Key | Action |
+|---|---|
+| `Enter` | confirm (fragment, missing guest) or assign the highlighted guest (unknown) |
+| `⌘→` / `Ctrl+→` | Different person / None of these / Skip |
+| `⌘.` / `Ctrl+.` | not a guest |
+| `Z` | undo the last name you gave in this session |
+
+What gets written:
+- A name, a merge and "not a guest" go to `data/labels.json` through the same path as the
+  namer drawer, so history, undo and backups all apply.
+- "Different person" and "Skip" go to `data/naming_skips.json` so they don't come back. A
+  cluster you marked "Different person" returns as an unknown person the next time the page
+  loads. Delete the file to reset every skip. "None of these" lasts for the session only.
+
+Tuning lives at the top of `naming_queue.py`: `FRAGMENT_SIM` (0.50, how close a fragment must
+be), `FRAGMENT_MARGIN` (0.08, how much closer than to the next person), `MIN_PHOTOS` (3).
+If fragment suggestions are wrong, raise `FRAGMENT_SIM`; if there are too few, lower it.
+
+First run on real data:
+
+```
+1. cd ~/Downloads/wedding-wrapped && git pull
+2. ./app/bundle-artifact.sh
+3. .venv/bin/python label_server.py
+4. open http://localhost:8792/#/name
+5. Do the first 10 fragments. If any suggestion is wrong, stop and raise FRAGMENT_SIM.
+6. Work the Missing guests filter, then Unknown.
+7. .venv/bin/python build_guests.py --base-url <url> --check
+8. Review the new people at #/review before deploying.
+```
+
 ## `#/graph` — relationship graph
 
 Interactive who-with-whom SVG (from `relationship_graph.build()` via `/api/graph?min=`).
