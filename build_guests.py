@@ -30,6 +30,7 @@ import build_wrapped
 import event_highlights
 import household
 import household_deck
+import personal_map
 import photo_rule
 
 HERE = Path(__file__).parent; D = HERE / "data"
@@ -366,13 +367,14 @@ def main():
     from collections import Counter
     gf = D / "groups.json"
     groups = json.loads(gf.read_text())["groups"] if gf.exists() else []
-    if groups:
+    if manifest:   # every guest can have a personal map, so this runs with or without groups.json
         prim = {}
         for key, per in people.items():
             for c in build_wrapped.union_ids(per["cid"], labels): prim[c] = per["cid"]
         sub = pp[pp.cluster_id.isin(prim)].copy(); sub["pc"] = sub.cluster_id.map(prim)
         sets = sub.groupby("photo_id").pc.apply(set)
         pair = Counter(t for s_ in sets for t in combinations(sorted(s_), 2))
+        pair = Counter({(int(a_), int(b_)): int(n_) for (a_, b_), n_ in pair.items()})   # plain ints: these reach JSON
         tog = lambda a, b: int(pair.get(tuple(sorted((a, b))), 0))
         by_cid = {m["cluster"]: m for m in manifest}
         faces_df = None
@@ -387,7 +389,6 @@ def main():
             if not len(ff): return None
             build_wrapped.crop_face(ff.iloc[0], out)
             return f"../img/face_{c}.jpg"
-        COUPLE_IDS = [15, 50]
         # ---- per-MEMBER group map payloads (viewer-scoped: every photo includes the viewer) ----
         from group_explorer import member_map_payload
         from PIL import Image
@@ -404,6 +405,23 @@ def main():
         all_sets = sub.groupby("photo_id").pc.apply(set)
         looks = sub.sort_values("look", ascending=False).drop_duplicates(["photo_id", "pc"]).set_index(["photo_id", "pc"])[["look", "blink", "edge", "score"]].sort_index()
         import curation as _cur; _bars_map = {int(k): float(v["value"]) for k, v in _cur.thresholds().items()}
+        # inputs personal_map works from (one definition of the quality rules for every map)
+        mem_of_photo = {pid: {int(c) for c in s_} for pid, s_ in all_sets.items()}
+        look_of_photo = {pid: float(v) for pid, v in phsets_all.look.items()}
+        def _margin(pid, c):
+            """c's score in the photo minus their own bar; None when they have no score there."""
+            try: return float(looks.loc[(pid, c)].score) - _bars_map.get(c, 0.0)
+            except KeyError: return None
+        def _clean_look(c):
+            def look(pid):
+                try: lr = looks.loc[(pid, c)]
+                except KeyError: return None
+                return float(lr.look) if int(lr.blink) == 0 and int(lr.edge) == 0 else None
+            return look
+        def _meta(pid, mem):
+            pr = pgal.loc[pid]
+            return dict(id=pid, s=emit_img(pid, 500, "s"), l=emit_img(pid, 1400, "l"),
+                        t=str(pr.taken_at)[11:16], gallery=str(pr.gallery).title(), mem=[int(c) for c in mem])
         for g in groups:
             gm = [c for c in COUPLE_IDS + sorted(g["members"]) if c in by_cid]
             if len([c for c in gm if c not in COUPLE_IDS]) < 2: continue
@@ -425,49 +443,46 @@ def main():
                                       t=str(pr.taken_at)[11:16], gallery=str(pr.gallery).title(), mem=[int(c) for c in r.gmem])
             n_pages = 0
             for c in gm:
-                # quality-visibility: viewer must grade >= medium; photos where another member grades bad are rationed to <=20%
-                bar_c = _bars_map.get(c, 0.0)
-                def _grades(meta):
-                    try: vs = float(looks.loc[(meta["id"], c)].score)
-                    except KeyError: return None
-                    if vs < bar_c - 15: return None          # viewer below medium: never shown to them
-                    worst = 0.0
-                    for oc in meta["mem"]:
-                        if oc == c: continue
-                        try: om = float(looks.loc[(meta["id"], oc)].score) - _bars_map.get(oc, 0.0)
-                        except KeyError: continue
-                        worst = min(worst, om)
-                    return (vs - bar_c, worst)
-                graded = []
-                for meta in metas_all.values():
-                    if c not in meta["mem"]: continue
-                    g_ = _grades(meta)
-                    if g_ is not None: graded.append((g_, meta))
-                graded.sort(key=lambda t: (t[0][1] < -15, -(t[0][0])))   # others-bad last, then viewer quality
-                cap_bad = max(2, int(0.2 * len(graded)))
-                mine_metas, bad_used = [], 0
-                for (vm, worst), meta in graded:
-                    if worst < -15:
-                        if bad_used >= cap_bad: continue
-                        bad_used += 1
-                    # courtesy flag (issue #34): another member in-frame grades 'bad' for this viewer
-                    mine_metas.append(dict(meta, courtesy=bool(worst < -15)))
+                # quality-visibility (personal_map.visible): the viewer must grade >= medium; photos where
+                # another member grades bad are rationed to <=20% and carry the courtesy flag (issue #34)
+                shown = personal_map.visible(c, [(m_["id"], m_["mem"]) for m_ in metas_all.values() if c in m_["mem"]], _margin)
+                mine_metas = [dict(metas_all[pid], courtesy=bad) for pid, bad in shown]
                 # "and of course yourself": their best solo shots (no other group member in frame)
-                solo_ids = [pid for pid, s_ in all_sets.items() if c in s_ and len(gset.intersection(s_)) == 1]
-                solo_rows = []
-                for pid in solo_ids:
-                    try: lr = looks.loc[(pid, c)]
-                    except KeyError: continue
-                    if int(lr.blink) == 0 and int(lr.edge) == 0: solo_rows.append((float(lr.look), pid))
-                solo_rows.sort(reverse=True)
-                for _, pid in solo_rows[:12]:
-                    pr = pgal.loc[pid]
-                    mine_metas.append(dict(id=pid, s=emit_img(pid, 500, "s"), l=emit_img(pid, 1400, "l"),
-                                           t=str(pr.taken_at)[11:16], gallery=str(pr.gallery).title(), mem=[int(c)], courtesy=False))
+                for pid in personal_map.solos(c, [x for x in gm if x != c], mem_of_photo, _clean_look(c)):
+                    mine_metas.append(dict(_meta(pid, [c]), courtesy=False))
                 mine_metas.sort(key=lambda m: (m["gallery"], m["t"]))
                 member_map[(g["id"], int(c))] = member_map_payload(g["name"], int(c), mem_info, mine_metas, edges)
                 n_pages += 1
             print(f"  map: {g['name']:36} {n_pages} member payloads, pool {len(metas_all)} photos", flush=True)
+        # ---- the personal map: every guest with 2+ ties, centred on them (personal_map.py) ----
+        who = {per["cid"]: dict(name=per["label"].get("name"),
+                                first=per["label"].get("first") or (per["label"].get("name") or "").split(" ")[0])
+               for per in people.values()}
+        party_of = {per["cid"]: (per["label"].get("party") or "").strip() for per in people.values()}
+        shared_by = {}
+        for (a_, b_), n_ in pair.items():
+            shared_by.setdefault(a_, {})[b_] = n_; shared_by.setdefault(b_, {})[a_] = n_
+        personal, couple_set = {}, set(COUPLE_IDS)
+        for m in manifest:
+            me = m["cluster"]
+            shared = {c: n_ for c, n_ in shared_by.get(me, {}).items() if c in who}
+            home = {c for c, p_ in party_of.items() if p_ and p_ == party_of.get(me) and c != me}
+            chosen = [c for c in personal_map.select_people(shared, couple_set, home) if ensure_face(c)]
+            if personal_map.n_ties({c: shared[c] for c in chosen}, couple_set) < personal_map.MIN_TIES:
+                continue                       # 0 or 1 tie: the Deck shows the simpler section, never a sparse map
+            info = {c: dict(who.get(c) or dict(name=m["name"], first=m["first"]), face=ensure_face(c),
+                            url=f"/{by_cid[c]['token']}/" if c in by_cid else None) for c in [me] + chosen}
+            on_map = {me, *chosen}
+            in_frame = lambda pid: sorted(mem_of_photo[pid] & on_map)
+            shown = personal_map.visible(
+                me, [(pid, in_frame(pid)) for pid in personal_map.pool(me, chosen, mem_of_photo, look_of_photo)], _margin)
+            metas = [dict(_meta(pid, in_frame(pid)), courtesy=bad) for pid, bad in shown]
+            metas += [dict(_meta(pid, [me]), courtesy=False)
+                      for pid in personal_map.solos(me, chosen, mem_of_photo, _clean_look(me))]
+            metas.sort(key=lambda x: (x["gallery"], x["t"]))
+            personal[me] = personal_map.entry(me, chosen, info, tog, metas)
+        print(f"personal maps: {len(personal)} guest(s); {len(manifest) - len(personal)} with fewer than "
+              f"{personal_map.MIN_TIES} ties get the simpler section")
         n_injected = 0
         for m in manifest:
             me = m["cluster"]
@@ -486,6 +501,7 @@ def main():
                 if members:
                     payload.append(dict(id=g["id"], name=g["name"], members=members, map=member_map.get((g["id"], me))))
             wj = site / m["token"] / "wrapped.json"
+            if me in personal: payload.insert(0, personal[me])     # the personal map leads; group maps follow
             d = json.loads(wj.read_text()); d["groups"] = payload
             wj.write_text(json.dumps(d, indent=1)); n_injected += 1 if payload else 0
         print(f"group payloads injected into {n_injected} decks ({len(groups)} groups defined)")
@@ -508,7 +524,7 @@ def main():
             raise SystemExit(f"BUILD FAIL (#13): {len(missing)} guest(s) belong to >=1 group but their "
                              f"wrapped.json has no groups payload: {missing[:8]}")
         for ccid in COUPLE_IDS:
-            if ccid in by_cid:
+            if groups and ccid in by_cid:
                 assert json.loads((site / by_cid[ccid]["token"] / "wrapped.json").read_text()).get("groups"), \
                     f"BUILD FAIL (#13): couple deck #{ccid} missing groups payload"
         print(f"assertion OK (#13): {len(expect)} group-connected decks carry groups; couple covered")
@@ -558,7 +574,7 @@ def main():
                 postcard.build_postcard(site / tok2, d)
         for m in manifest:
             if m["token"] in upgraded: m["upgraded"] = True
-        print(f"cameo surfaces: {len(upgraded)} upgraded to the full deck (they carry a group map), "
+        print(f"cameo surfaces: {len(upgraded)} upgraded to the full deck (they carry a map), "
               f"{len(cameo_pending) - len(upgraded)} postcards rendered")
 
     write_root(site)

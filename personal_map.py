@@ -31,3 +31,91 @@ def select_people(shared, couple, household=frozenset()):
     home = sorted((c for c in shared if c in household and shared[c] >= 1), key=rank)
     rest = sorted((c for c in shared if c not in household and shared[c] >= MIN_SHARED), key=rank)
     return (home + rest)[:MAX_PEOPLE]
+
+
+# ---- the photos behind a map ----
+BAD = -15.0   # a score this far below a person's own bar grades "bad" (curation.GRADE_MEDIUM_BAND)
+
+
+def pool(viewer, people, members_of, look_of, per_pair=8):
+    """Photo ids that feed the viewer's map: every one contains the viewer and someone on the map.
+
+    For each pair drawn from the viewer and the people, keep the best `per_pair` photos holding
+    the viewer and both of the pair (look desc, photo id asc). Pairs of two other people keep the
+    combinations populated, so tapping two faces still finds photos.
+    members_of: {photo_id: set(cid)}; look_of: {photo_id: look}."""
+    on_map = set(people)
+    mine = [(pid, mem) for pid, mem in members_of.items() if viewer in mem and mem & on_map]
+    keep = set()
+    everyone = [viewer] + list(people)
+    for i, u in enumerate(everyone):
+        for v in everyone[i + 1:]:
+            both = [pid for pid, mem in mine if u in mem and v in mem]
+            both.sort(key=lambda pid: (-look_of.get(pid, 0.0), pid))
+            keep.update(both[:per_pair])
+    return sorted(keep)
+
+
+def visible(viewer, photos, margin, bad_share=0.2):
+    """Which map photos the viewer may see: [(photo_id, courtesy)].
+
+    photos: [(photo_id, cids on the map in frame)]. margin(photo_id, cid) is that person's score
+    minus their own bar, or None when they have no score in the photo.
+    - The viewer must grade medium or better (margin >= BAD); otherwise the photo is never shown.
+    - A photo where someone else grades bad is rationed to `bad_share` of the graded photos
+      (at least 2), the viewer's best first, and flagged courtesy.
+    Order: photos that are fine for everyone first, then by the viewer's margin desc."""
+    graded = []
+    for pid, mem in photos:
+        mine = margin(pid, viewer)
+        if mine is None or mine < BAD:
+            continue
+        others = [m for m in (margin(pid, c) for c in mem if c != viewer) if m is not None]
+        graded.append((mine, min([0.0] + others), pid))
+    graded.sort(key=lambda g: (g[1] < BAD, -g[0]))
+    cap, used, out = max(2, int(bad_share * len(graded))), 0, []
+    for _, worst, pid in graded:
+        bad = worst < BAD
+        if bad:
+            if used >= cap:
+                continue
+            used += 1
+        out.append((pid, bad))
+    return out
+
+
+def solos(viewer, people, members_of, clean_look, n=12):
+    """The viewer's best photos with nobody else from the map in frame ("and of course yourself").
+    clean_look(photo_id) is the viewer's look when they neither blink nor sit on the edge, else None."""
+    on_map = set(people)
+    rows = []
+    for pid, mem in members_of.items():
+        if viewer in mem and not mem & on_map:
+            look = clean_look(pid)
+            if look is not None:
+                rows.append((look, pid))
+    rows.sort(reverse=True)
+    return [pid for _, pid in rows[:n]]
+
+
+# ---- the wrapped.groups entry ----
+def entry(viewer, people, info, pair_count, metas):
+    """The viewer's `wrapped.groups` entry: {id, name, members, map}.
+
+    info: {cid: {name, first, face, url}} for the viewer and the people. Someone with no face
+    crop is left off (as on group maps), and out of every photo's `mem` so no caption names a
+    person who is not a node. pair_count(a, b) is the photos two people share; an edge needs
+    MIN_SHARED. metas: the viewer's map photos, [{id, s, l, t, gallery, mem, courtesy}]."""
+    from group_explorer import member_map_payload
+    people = [c for c in people if info.get(c, {}).get("face")]
+    on_map = {viewer, *people}
+    nodes = [dict(cid=c, name=info[c]["name"], first=info[c]["first"], face=info[c].get("face"))
+             for c in [viewer] + people]
+    ordered = sorted(on_map)
+    edges = [[a, b, pair_count(a, b)] for i, a in enumerate(ordered) for b in ordered[i + 1:]
+             if pair_count(a, b) >= MIN_SHARED]
+    photos = [dict(m, mem=[c for c in m["mem"] if c in on_map]) for m in metas]
+    members = [dict(cid=c, name=info[c]["name"], first=info[c]["first"], face=info[c]["face"],
+                    together=pair_count(viewer, c), url=info[c].get("url")) for c in people]
+    members.sort(key=lambda m: (-m["together"], m["name"]))
+    return dict(id=ID, name=NAME, members=members, map=member_map_payload(NAME, viewer, nodes, photos, edges))
