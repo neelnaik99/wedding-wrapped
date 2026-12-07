@@ -131,6 +131,25 @@ actual guest deck inline (same `<Deck>` component guests get), with admin extras
 right-click naming inside the photo lightbox. What you preview here is byte-for-byte what
 `build_guests.py` ships, minus the extras.
 
+## `#/event-highlights` — Event highlights picker
+
+Where the couple choose the photos every Household sees (GLOSSARY: Event highlights). One tab
+per event, in wedding order.
+
+- Click a photo to select it, click again to remove it. The strip at the top shows the selection
+  in display order; ← / → reorder, × removes. The cap is 20 per event.
+- Each event has an optional one-line note, shown under the event title on the Deck.
+- Filters narrow the grid (selected only, with the couple, groups, hide warnings). A tile carries
+  a warning when a prominent, named guest in it blinked or scored well below their own bar. The
+  warning does not block the pick.
+- **Save** writes `data/event_highlights.json`. Nothing reaches guests until the next
+  `build_guests.py` run and deploy; the banner says so after each save.
+- **Import old picks** appears once, when `our_picks.json` exists and nothing has been saved yet.
+  It files each old pick under the event its photo was taken at.
+
+Guests in these photos are shown to every Household. That is the one exception to the photo rule
+(docs/adr/0003), so pick with that in mind. The old `/picks` page is gone.
+
 ## `/highlights` — threshold curation page
 
 Standalone page (`highlights_ui.html`) for the curation pass, one person at a time:

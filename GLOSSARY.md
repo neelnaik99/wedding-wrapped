@@ -28,6 +28,10 @@ _Avoid_: Token URL, magic link
 
 ## Getting to it
 
+**Event highlights**:
+Photos the couple hand-picked per event, shown on every Deck. For a Household with no photos of its own they are the whole Deck.
+_Avoid_: Our picks, moments, memories
+
 **Card**:
 The printed thank-you card mailed to a Household; identical for everyone except the handwritten name, and it points to Login.
 _Avoid_: Thank-you note, invite

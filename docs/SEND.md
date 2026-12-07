@@ -30,10 +30,15 @@ drives every section. One-person Households get one too — every guest has exac
   household" and `make_emails.py` imports it, so the email's recipient list and the Deck's
   member list cannot drift apart.
 - **Light guests** (set in the admin Review view; any guest can be marked light) appear in the
-  picker like everyone else but carry only the Cover, the couple's picks and their own gallery.
+  picker like everyone else but carry only the Cover, the Event highlights and their own gallery.
   A light guest alone in their Household gets the light Deck.
+- **Households with no photos** (every member unnamed or absent from the photos, but marked as
+  attending in the guest CSV) get a **highlights-only Deck**: Cover, Event highlights, and the
+  link to the full gallery. `data/households.json` records each Deck's `mode`
+  (`full` / `light` / `highlights`).
 - **The rule (the photo rule):** a photo may appear in a Household's Deck only if it includes at
-  least one member of that Household, or contains only the couple. `build_guests.py` enforces it
+  least one member of that Household, or contains only the couple, or is one of the Event
+  highlights in `data/event_highlights.json` (docs/adr/0003). `build_guests.py` enforces it
   while building (`photo_rule.strip_wrapped`) and fails the build on any violation.
 - **The deploy check:** `deploy_site.sh` re-runs the rule from what is on disk
   (`python photo_rule.py --check site_guest`: `data/photo_people.parquet` plus
@@ -93,6 +98,11 @@ truncates it, see docs/DEPLOY.md) with the guest CSV, groups guests into **house
 - `data/emails.csv` / `data/emails.json` — one row per household: `to` (all household emails,
   `;`-separated), greeting (envelope name if present), subject, `html_body` and `text_body`
   with the household's single Deck link.
+  Every Household with a Deck gets a row, including glimpse-only and highlights-only
+  Households. Highlights-only rows have `highlights_only: true` and use a different body
+  ("We couldn’t find photos of you, so here are our favourites from each event"). Read those
+  rows before sending: a Household that lands there by mistake has an unnamed person, and the
+  fix is the `#/name` flow, then a rebuild.
 - `data/no_email_households.csv` — households holding decks but with **no email address**,
   including their phone numbers: the text/WhatsApp list.
 
@@ -129,8 +139,8 @@ leaked URL alive.
 
 - **No index anywhere.** The site root is a neutral landing page ("check your email for your
   link") with zero outbound links; there is no directory listing, sitemap, or cross-links
-  between decks. A guest sees exactly one deck: their own (plus the shared "our picks" couple
-  photos baked into it).
+  between decks. A guest sees exactly one deck: their own (plus the Event highlights, which
+  every Deck carries).
 - **No search engines.** `robots.txt` disallows everything, `_headers` sets
   `X-Robots-Tag: noindex` on every response, and each page carries `Referrer-Policy:
   no-referrer` so clicking out (e.g. to Pixieset) doesn't leak the token in the Referer header.

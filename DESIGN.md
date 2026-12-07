@@ -247,7 +247,7 @@ Two consequences define the system:
 
 1. **One deck flow, no per-event sections.** Every Wrapped is a single story:
    cover → the number → photos with people → your highlights → you & the couple →
-   everything else. The deck is never broken down by event; event palettes exist
+   Event highlights → everything else. The deck is never broken down by event; event palettes exist
    only as color *sources* (block tokens for explorer/admin surfaces, derived accents
    for guests), and events appear in guest copy only as names in captions.
 2. **Every guest's deck shares one skeleton but no two look alike.** Layout, type, and
@@ -470,6 +470,13 @@ The link itself is tiered. Distribution over 154 guests: 7 have 500+ photos, 24 
   A couple-household deck gets a **joint cover** ("Adam & Megan") so the low-photo
   spouse is a co-anchor, never a footnote. A glimpse guest with **no household** gets a
   personal email with their best photo inline and a direct download link.
+  *Superseded 2026-12:* every Household now gets a Link, because every Deck carries the
+  Event highlights. A Household with no photos gets a highlights-only Deck: cover with the
+  couple's names, Event highlights, link to the full gallery.
+- **Event highlights are the one section organised by event.** Each event is a colour block
+  in its own `{colors.block-*}` token with the event title, the couple's optional note, and up
+  to 20 photos in the order the couple set. The section is the same on every Deck, so it uses
+  block colours and never `{colors.guest-accent}`.
 - **Graph features gate on connections, not photo count — and the connection gate
   overrides the tier table**: combination finder at 4+ real ties (even for a cameo);
   2–3 ties → face row; 1 tie → pair card with the couple; 0 → no graph section.

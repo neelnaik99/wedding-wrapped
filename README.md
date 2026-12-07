@@ -107,8 +107,11 @@ open http://localhost:8792/#/name                # then sweep up everyone still 
 # 2. THRESHOLDS — review each person's curated picks, drag their quality bar
 open http://localhost:8792/highlights
 
-# 3. BUILD — one deck per labeled guest, then verify
-.venv/bin/python build_guests.py --base-url https://wedding-wrapped.pages.dev --check
+# 2b. EVENT HIGHLIGHTS — pick the photos every Household sees, per event
+open http://localhost:8792/#/event-highlights
+
+# 3. BUILD — one deck per labeled guest, plus a highlights-only deck for households with no photos
+.venv/bin/python build_guests.py --base-url https://wedding-wrapped.pages.dev --check --guests ~/Downloads/guest-list.csv
 
 # 4. DEPLOY — safety checks + Cloudflare Pages (one-time: npx wrangler login)
 ./deploy_site.sh
@@ -139,6 +142,7 @@ cd .. && ./deploy_bundle.sh                                              # refre
 | `relationship_graph.py` | Who-with-whom graph; `build()` reused by the server |
 | `curation.py` | Shared highlight-picking logic (server + builders) |
 | `naming_queue.py` | Ranks who to name next for the `#/name` flow (fragments, missing guests, unknown people) |
+| `event_highlights.py` | Reads, validates and saves the Event highlights; ranks candidates for the picker |
 | `label_server.py` | Admin server on :8792 — all APIs + serves the SPA |
 | `app/` | React SPA source (admin views + guest deck); builds to `app/bundle.html` |
 | `build_wrapped.py` | Build one person's deck (`build()` importable) |

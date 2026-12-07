@@ -15,6 +15,15 @@ cd ~/Downloads/wedding-wrapped
 ./deploy_site.sh                     # optional arg = project name, default wedding-wrapped
 ```
 
+Before the first build with Event highlights:
+
+1. Pick them at `http://localhost:8792/#/event-highlights` and save (docs/ADMIN.md).
+2. Build with the guest CSV so Households with no photos get a highlights-only Deck:
+   `build_guests.py --base-url … --check --guests ~/Downloads/guest-list.csv`.
+3. Open one full Deck, one light Deck and one highlights-only Deck from `site_guest/h/`
+   (`data/households.json` lists each Deck's `mode`).
+4. Deploy, then `make_emails.py`, and read the `highlights_only` rows before sending.
+
 One-time setup: `npx wrangler login` (browser OAuth; wrangler comes via npx, no global install).
 
 ### What `--check` verifies (build_guests.py)
@@ -22,6 +31,10 @@ One-time setup: `npx wrangler login` (browser OAuth; wrangler comes via npx, no 
 - total file count < 20,000 and no single file > 20 MB;
 - every image referenced by every `wrapped.json` (hero, picks, gallery shots, co-star faces)
   actually exists in `site_guest/` — asserts, so a broken build fails loudly.
+
+- every photo in `data/event_highlights.json` is in the library, belongs to the event it is
+  filed under, and has its image in `cache/`. A bad entry stops the build before any Deck is
+  written (`BUILD FAIL: Event highlights: …`).
 
 It also prints **THIN DECKS** (guests with <10 picks) — fix those via the `/highlights`
 threshold page before shipping.
