@@ -533,11 +533,10 @@ def main():
                                   faces=hh_faces, highlights=hl_payload)
     # every attending Household with no named member: a Deck of the cover + Event highlights
     hl_only = []
-    if hl_payload and csv_rows and manifest:
-        w0 = json.loads((site / manifest[0]["token"] / "wrapped.json").read_text())
+    if hl_payload and csv_rows:
         hl_only = build_highlights_only_decks(
             site, csv_rows, manifest, tokens, a.base_url, envelopes, hl_payload,
-            dict(couple=w0.get("couple", ""), dates=w0.get("dates", ""), gallery_link=w0.get("gallery_link", "")))
+            dict(couple=build_wrapped.COUPLE_NAME, dates=build_wrapped.DATES, gallery_link=build_wrapped.PHOTOG_URL))
     decks += hl_only
     print(f"{len(hl_only)} highlights-only Deck(s) (attending Households with no named member)")
     everyone = everyone_page(site, decks, tokens, a.base_url)

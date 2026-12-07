@@ -50,27 +50,27 @@ def _d(tok):
 
 
 def test_two_deck_members_get_the_hub():
-    assert login_target("https://w.dev", "https://w.dev/h/hh/", [_d("a"), _d("b")]) == "https://w.dev/h/hh/"
+    assert login_target("https://w.dev", "https://w.dev/h/hh/") == "https://w.dev/h/hh/"
 
 
 def test_one_member_household_gets_its_household_link():
     """A one-person Household has a Household Deck too — its Link is that URL, not a per-person one."""
-    assert login_target("https://w.dev", "https://w.dev/h/solo/", [_d("a")]) == "https://w.dev/h/solo/"
+    assert login_target("https://w.dev", "https://w.dev/h/solo/") == "https://w.dev/h/solo/"
 
 
 def test_every_email_in_a_household_gets_the_same_link():
-    url = login_target("https://w.dev", "/h/hh/", [_d("a"), _d("b")])
+    url = login_target("https://w.dev", "/h/hh/")
     m = build_login_map([_row("a@x; b@x", login_url=url)])
     assert m["a@x"]["url"] == m["b@x"]["url"] == "https://w.dev/h/hh/"
 
 
 def test_no_deck_gets_nothing():
-    assert login_target("https://w.dev", "", []) == ""
+    assert login_target("https://w.dev", "") == ""
 
 
 def test_relative_links_are_made_absolute():
     """A manifest built without --base-url holds '/tok/'; an email needs a full URL."""
-    assert login_target("https://w.dev", "/h/a/", [dict(url="/a/")]) == "https://w.dev/h/a/"
+    assert login_target("https://w.dev", "/h/a/") == "https://w.dev/h/a/"
 
 
 def test_extra_addresses_join_the_map():
@@ -83,3 +83,18 @@ def test_extra_addresses_join_the_map():
 def test_extra_address_that_is_also_a_guest_raises():
     with pytest.raises(ValueError):
         build_login_map([_row("a@x.com")], extra={"a@x.com": {"url": "https://w.dev/h/all/", "greeting": "Everyone"}})
+
+
+# --- every Household with a Deck gets its Link (Event highlights, ADR 0003) ----------------
+def test_a_link_alone_is_enough():
+    assert login_target("https://w.dev", "/h/abc/") == "https://w.dev/h/abc/"
+    assert login_target("https://w.dev", "") == ""
+
+
+def test_every_shared_address_is_reported_at_once():
+    rows = [dict(to="a@x.com; b@x.com", login_url="u1", greeting="A", household="Rao"),
+            dict(to="A@x.com", login_url="u2", greeting="B", household="Shah"),
+            dict(to="b@x.com", login_url="u3", greeting="C", household="Iyer")]
+    with pytest.raises(ValueError) as e:
+        build_login_map(rows)
+    assert "a@x.com: Rao / Shah" in str(e.value) and "b@x.com: Rao / Iyer" in str(e.value)

@@ -13,27 +13,34 @@ def normalise(email):
     return email.strip().lower()
 
 
-def login_target(base, hub, deck_members):
-    """The one Link a Household's Login email carries: its Household Deck URL (the manifest's
-    hub_url, set for every member including one-person Households), nothing when the Household
-    has no Deck or no URL. Always absolute — an email can't use a site-relative href."""
-    if not hub or not deck_members:
+def login_target(base, hub):
+    """The one Link a Household's Login email carries: its Household Deck URL. Every Household
+    with a Deck has one — one-person Households, glimpse-only Households and Households whose
+    Deck is Event highlights only (ADR 0003). Nothing when there is no Deck URL.
+    Always absolute — an email can't use a site-relative href."""
+    if not hub:
         return ""
     return hub if hub.startswith(("http://", "https://")) else base.rstrip("/") + "/" + hub.lstrip("/")
 
 
 def build_login_map(rows, extra=None):
     """Send rows -> {email: {"url", "greeting"}}. Rows with no login_url (no Deck) are skipped.
-    `extra` adds non-guest addresses (the test address -> everyone Hub); it may not shadow a guest."""
-    out = {}
+    `extra` adds non-guest addresses (the test address -> everyone Hub); it may not shadow a guest.
+    An address listed under two Households raises one ValueError naming every such address."""
+    out, owner, clashes = {}, {}, []
     for r in rows:
         if not r.get("login_url"):
             continue
         for addr in (a for a in r["to"].split(";") if a.strip()):
             key = normalise(addr)
             if key in out and out[key]["url"] != r["login_url"]:
-                raise ValueError(f"{key} belongs to two Households")
+                clashes.append(f"{key}: {owner[key]} / {r.get('household', '?')}")
+                continue
             out[key] = {"url": r["login_url"], "greeting": r["greeting"]}
+            owner[key] = r.get("household", "?")
+    if clashes:
+        raise ValueError("these addresses belong to two Households (fix the guest list, then rerun): "
+                         + "; ".join(clashes))
     for addr, entry in (extra or {}).items():
         key = normalise(addr)
         if key in out:
