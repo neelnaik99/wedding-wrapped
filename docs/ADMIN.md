@@ -131,6 +131,18 @@ actual guest deck inline (same `<Deck>` component guests get), with admin extras
 right-click naming inside the photo lightbox. What you preview here is byte-for-byte what
 `build_guests.py` ships, minus the extras.
 
+## `/decks` — review every Deck and map
+
+`http://localhost:8792/decks` lists every built Household Deck from `data/households.json`: each
+member's photo count, how many people and photos their personal map holds, and the Deck's mode.
+Per person, **photos** opens the Deck with only that member selected and **map** opens their
+personal map full screen. **whole Deck** opens it as the Household gets it. The filter box
+matches people and Household titles.
+
+The links open `/preview/…`, which serves `site_guest/` as built. Run `build_guests.py` first;
+rebuild and reload to see a change. The preview drops the telemetry config from the JSON it
+serves, so a review never writes events. `/api/decks` returns the same rows as JSON.
+
 ## `#/event-highlights` — Event highlights picker
 
 Where the couple choose the photos every Household sees (GLOSSARY: Event highlights). One tab

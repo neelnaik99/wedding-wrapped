@@ -66,7 +66,7 @@ def labels_csv():
                                  l.get("email", ""), l.get("party", ""), l.get("guest_id", ""), l.get("merge_into", ""), int(bool(l.get("provisional")))])
     return out.getvalue()
 
-SITE = HERE / "site"; APP_BUNDLE = HERE / "app" / "bundle.html"
+SITE = HERE / "site"; SITE_GUEST = HERE / "site_guest"; APP_BUNDLE = HERE / "app" / "bundle.html"
 _graph_cache = {}
 def graph_json(min_photos):
     key = (min_photos, LABELS.stat().st_mtime if LABELS.exists() else 0)
@@ -185,6 +185,7 @@ def breakdown(pid, df, nm):
 # ---- naming queue (#/name): ranking lives in naming_queue.py, this adds the image urls ----
 import event_highlights
 import naming_queue
+import deck_review
 EVENT_ORDER, EVENT_NICE = event_highlights._events()
 SKIPS = D / "naming_skips.json"   # {cid: {kind, against, ts}} — "different person" / "skip" answers; delete to reset
 def _queue_faces(cid, n):
@@ -623,6 +624,23 @@ td img{{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block}
             ev = q.get("event", [""])[0]
             if ev not in EVENT_ORDER: return self._json(dict(error=f"unknown event {ev}"), 400)
             return self._json(dict(event=ev, candidates=highlight_candidates(ev)))
+        if u.path in ("/decks", "/api/decks"):   # LOCAL review of every Household Deck + personal map — never deployed
+            hf = D / "households.json"
+            try: rws = deck_review.rows(json.loads(hf.read_text()), SITE_GUEST)
+            except (OSError, ValueError): rws = []
+            if u.path == "/api/decks": return self._json(rws)
+            b = deck_review.page(rws).encode(); self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(b))); self.send_header("Cache-Control", "no-cache"); self.end_headers(); return self.wfile.write(b)
+        if u.path.startswith("/preview/"):   # site_guest/ as built, minus telemetry, so a review never writes events
+            fp = deck_review.safe_path(SITE_GUEST, unquote(u.path[len("/preview/"):]))
+            if fp is None: return self.send_error(404)
+            ct = {"json": "application/json", "html": "text/html; charset=utf-8", "jpg": "image/jpeg", "png": "image/png", "css": "text/css", "js": "application/javascript"}.get(fp.suffix[1:], "application/octet-stream")
+            if fp.suffix == ".json":
+                try: b = json.dumps(deck_review.strip_telemetry(json.loads(fp.read_text()))).encode()
+                except ValueError: return self.send_error(404)
+                self.send_response(200); self.send_header("Content-Type", ct); self.send_header("Content-Length", str(len(b)))
+                self.send_header("Cache-Control", "no-cache"); self.end_headers(); return self.wfile.write(b)
+            return self._file(fp, ct)
         if u.path == "/api/review_queue": return self._json(review_queue_payload(include_all=q.get("all", ["0"])[0] in ("1", "true")))
         if u.path == "/api/review_thumb":
             pid = unquote(q.get("pid", [""])[0]).replace("/cache/", "")
